@@ -38,6 +38,11 @@ func main() {
 	}
 	defer mgr.Close()
 
+	// Re-adopt any containers still running from before a restart
+	if err := mgr.Reconcile(context.Background()); err != nil {
+		fmt.Fprintf(os.Stderr, "reconcile warning: %v\n", err)
+	}
+
 	// Prune logs older than 7 days, check every hour
 	pruneCtx, pruneCancel := context.WithCancel(context.Background())
 	defer pruneCancel()

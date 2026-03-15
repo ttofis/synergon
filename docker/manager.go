@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
+	"strconv"
 	"sync"
 	"time"
 
@@ -140,7 +142,10 @@ func (m *Manager) Run(ctx context.Context, req RunRequest) (*RunResponse, error)
 		Image: req.Image,
 		Cmd:   req.Command,
 		Labels: map[string]string{
-			"managed-by": "launcher",
+			"managed-by":           "launcher",
+			"launcher.timeout-sec": strconv.Itoa(req.TimeoutSec),
+			"launcher.memory-mb":   strconv.FormatInt(req.MemoryMB, 10),
+			"launcher.cpus":        strconv.FormatInt(req.CPUs, 10),
 		},
 	}
 	hostCfg := &container.HostConfig{
@@ -328,6 +333,89 @@ func (m *Manager) ResourceStatus() map[string]any {
 		"running":         m.runningCount,
 		"max_containers":  m.cfg.MaxContainers,
 	}
+}
+
+// Reconcile re-discovers running launcher-managed containers and re-attaches
+// watchers for timeout enforcement and resource accounting. Call this on startup
+// to recover from a process restart.
+func (m *Manager) Reconcile(ctx context.Context) error {
+	// Get our own container ID so we don't adopt ourselves.
+	selfID := ""
+	if hostname, err := os.Hostname(); err == nil {
+		// Docker sets hostname to the short container ID by default.
+		// Verify it actually matches a container before using it.
+		if _, err := m.cli.ContainerInspect(ctx, hostname); err == nil {
+			selfID = hostname
+		}
+	}
+
+	f := filters.NewArgs()
+	f.Add("label", "managed-by=launcher")
+	f.Add("status", "running")
+
+	containers, err := m.cli.ContainerList(ctx, container.ListOptions{Filters: f})
+	if err != nil {
+		return fmt.Errorf("listing containers: %w", err)
+	}
+
+	for _, c := range containers {
+		// Skip ourselves
+		if selfID != "" && (c.ID == selfID || c.ID[:len(selfID)] == selfID) {
+			continue
+		}
+
+		labels := c.Labels
+		memMB, _ := strconv.ParseInt(labels["launcher.memory-mb"], 10, 64)
+		cpus, _ := strconv.ParseInt(labels["launcher.cpus"], 10, 64)
+		timeoutSec, _ := strconv.Atoi(labels["launcher.timeout-sec"])
+
+		if memMB <= 0 || cpus <= 0 {
+			// Pre-label container or missing info — can't account for resources,
+			// but still watch it for cleanup.
+			fmt.Printf("reconcile: container %s has no resource labels, skipping resource accounting\n", c.ID[:12])
+		}
+
+		req := RunRequest{
+			Image:      c.Image,
+			MemoryMB:   memMB,
+			CPUs:       cpus,
+			TimeoutSec: timeoutSec,
+		}
+
+		// Calculate remaining timeout based on how long the container has been running.
+		if timeoutSec > 0 {
+			elapsed := time.Since(time.Unix(c.Created, 0))
+			remaining := time.Duration(timeoutSec)*time.Second - elapsed
+			if remaining <= 0 {
+				// Already past deadline — kill immediately
+				fmt.Printf("reconcile: container %s past timeout, killing\n", c.ID[:12])
+				killCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+				_ = m.cli.ContainerKill(killCtx, c.ID, "SIGKILL")
+				cancel()
+				continue
+			}
+			// Adjust timeout to remaining seconds for the watcher
+			req.TimeoutSec = int(remaining.Seconds())
+		}
+
+		// Reserve resources
+		m.mu.Lock()
+		if memMB > 0 {
+			m.allocMemMB += memMB
+		}
+		if cpus > 0 && !m.cfg.SharedCores {
+			m.allocCPUs += cpus
+		}
+		m.runningCount++
+		m.mu.Unlock()
+
+		fmt.Printf("reconcile: re-attached watcher for container %s (image=%s, timeout_remaining=%ds)\n",
+			c.ID[:12], c.Image, req.TimeoutSec)
+
+		go m.watchContainer(c.ID, req, 0)
+	}
+
+	return nil
 }
 
 func (m *Manager) Close() error {
