@@ -6,8 +6,8 @@ import (
 
 	"github.com/labstack/echo/v4"
 
-	"launcher/docker"
-	"launcher/store"
+	"ergon/docker"
+	"ergon/store"
 )
 
 // GET /images?environment=

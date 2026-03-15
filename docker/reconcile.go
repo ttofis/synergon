@@ -12,7 +12,7 @@ import (
 	"github.com/docker/docker/api/types/filters"
 )
 
-// Reconcile re-discovers running launcher-managed containers and re-attaches
+// Reconcile re-discovers running ergon-managed containers and re-attaches
 // watchers for timeout enforcement and resource accounting. It also cleans up
 // exited containers that were not removed (e.g. due to a process crash),
 // capturing their output before removal.
@@ -26,7 +26,7 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 
 	// Phase 1: re-attach watchers to running containers
 	f := filters.NewArgs()
-	f.Add("label", "managed-by=launcher")
+	f.Add("label", "managed-by=ergon")
 	f.Add("status", "running")
 
 	containers, err := m.cli.ContainerList(ctx, container.ListOptions{Filters: f})
@@ -40,14 +40,14 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 		}
 
 		labels := c.Labels
-		memMB, _ := strconv.ParseInt(labels["launcher.memory-mb"], 10, 64)
-		cpus, _ := strconv.ParseInt(labels["launcher.cpus"], 10, 64)
-		timeoutSec, _ := strconv.Atoi(labels["launcher.timeout-sec"])
-		env := labels["launcher.environment"]
+		memMB, _ := strconv.ParseInt(labels["ergon.memory-mb"], 10, 64)
+		cpus, _ := strconv.ParseInt(labels["ergon.cpus"], 10, 64)
+		timeoutSec, _ := strconv.Atoi(labels["ergon.timeout-sec"])
+		env := labels["ergon.environment"]
 		if env == "" {
 			env = "global"
 		}
-		pool := labels["launcher.pool"]
+		pool := labels["ergon.pool"]
 		if pool == "" {
 			pool = "dedicated" // backward compat with containers launched before pool support
 		}
@@ -58,7 +58,7 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 
 		req := RunRequest{
 			Image:       c.Image,
-			Name:        labels["launcher.name"],
+			Name:        labels["ergon.name"],
 			Environment: env,
 			MemoryMB:    memMB,
 			CPUs:        cpus,
@@ -104,7 +104,7 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 
 	// Phase 2: clean up exited containers (capture output, finish logs, remove)
 	ef := filters.NewArgs()
-	ef.Add("label", "managed-by=launcher")
+	ef.Add("label", "managed-by=ergon")
 	ef.Add("status", "exited")
 
 	exited, err := m.cli.ContainerList(ctx, container.ListOptions{Filters: ef})

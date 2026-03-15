@@ -8,8 +8,8 @@ import (
 
 	"github.com/labstack/echo/v4"
 
-	"launcher/secrets"
-	"launcher/store"
+	"ergon/secrets"
+	"ergon/store"
 )
 
 var validEnvName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]*$`)

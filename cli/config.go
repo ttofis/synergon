@@ -13,7 +13,7 @@ type Config struct {
 
 func configPath() string {
 	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".launcher", "config.json")
+	return filepath.Join(home, ".ergon", "config.json")
 }
 
 func loadConfig() Config {

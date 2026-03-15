@@ -9,10 +9,10 @@ import (
 	"github.com/labstack/echo/v4"
 	"github.com/labstack/echo/v4/middleware"
 
-	"launcher/config"
-	"launcher/docker"
-	"launcher/secrets"
-	"launcher/store"
+	"ergon/config"
+	"ergon/docker"
+	"ergon/secrets"
+	"ergon/store"
 )
 
 // recordAction is a helper that inserts an action and returns its ID.

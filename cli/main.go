@@ -9,21 +9,21 @@ import (
 
 func main() {
 	app := &cli.App{
-		Name:    "launcher",
-		Usage:   "CLI for the Launcher container management API",
+		Name:    "ergon",
+		Usage:   "CLI for the Ergon container orchestrator API",
 		Version: "0.1.0",
 		Flags: []cli.Flag{
 			&cli.StringFlag{
 				Name:    "host",
 				Aliases: []string{"H"},
 				Usage:   "API host (overrides stored config)",
-				EnvVars: []string{"LAUNCHER_HOST"},
+				EnvVars: []string{"ERGON_HOST"},
 			},
 			&cli.StringFlag{
 				Name:    "token",
 				Aliases: []string{"t"},
 				Usage:   "API token (overrides stored config)",
-				EnvVars: []string{"LAUNCHER_API_TOKEN"},
+				EnvVars: []string{"ERGON_API_TOKEN"},
 			},
 		},
 		Commands: []*cli.Command{

@@ -1,18 +1,18 @@
-# Launcher
+# Ergon
 
 Lightweight Docker container orchestrator that runs as a Docker container itself. Exposes an authenticated API to launch containers with resource limits (CPU, RAM), timeouts, and execution logging.
 
 ## Quick Start
 
 ```bash
-# Start with docker compose (generates a random API token on first run)
+# Start with docker compose (generates a random API token on every run)
 docker compose up -d
 
 # Check logs for the generated token
-docker compose logs launcher | grep "generated token"
+docker compose logs ergon | grep "generated token"
 
 # Or set your own token
-LAUNCHER_API_TOKEN=mysecrettoken docker compose up -d
+ERGON_API_TOKEN=mysecrettoken docker compose up -d
 ```
 
 ## API
@@ -163,27 +163,27 @@ All configuration is via environment variables:
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `LAUNCHER_API_TOKEN` | *(auto-generated)* | Bearer token for API auth |
-| `LAUNCHER_PORT` | `8080` | HTTP listen port |
-| `LAUNCHER_TOTAL_CPUS` | *(detected)* | Override available CPU cores |
-| `LAUNCHER_TOTAL_MEM_MB` | *(detected)* | Override available memory (MB) |
-| `LAUNCHER_DEDICATED_CPUS` | `LAUNCHER_TOTAL_CPUS` | Cores for dedicated pool (exclusive per container) |
-| `LAUNCHER_SHARED_CPUS` | `0` | Cores for shared pool (overcommit allowed) |
-| `LAUNCHER_DEDICATED_MEM_MB` | `LAUNCHER_TOTAL_MEM_MB` | MB for dedicated pool |
-| `LAUNCHER_SHARED_MEM_MB` | `0` | MB for shared pool |
-| `LAUNCHER_MAX_CONTAINERS` | `0` (unlimited) | Max concurrent containers |
-| `LAUNCHER_LOG_OUTPUT_MAX_LINES` | `500` | Max lines captured per stream (stdout/stderr) |
-| `LAUNCHER_LOG_OUTPUT_MAX_BYTES` | `512000` | Max bytes captured per stream (stdout/stderr) |
-| `LAUNCHER_ENCRYPTION_KEY` | *(ephemeral)* | Hex-encoded 32-byte key for secret encryption (see below) |
-| `LAUNCHER_DB_PATH` | `/data/launcher.db` | SQLite database path |
-| `LAUNCHER_TLS_CERT` | *(none)* | Path to TLS certificate file (enables HTTPS) |
-| `LAUNCHER_TLS_KEY` | *(none)* | Path to TLS private key file (must be set with TLS_CERT) |
+| `ERGON_API_TOKEN` | *(auto-generated)* | Bearer token for API auth |
+| `ERGON_PORT` | `8080` | HTTP listen port |
+| `ERGON_TOTAL_CPUS` | *(detected)* | Override available CPU cores |
+| `ERGON_TOTAL_MEM_MB` | *(detected)* | Override available memory (MB) |
+| `ERGON_DEDICATED_CPUS` | `ERGON_TOTAL_CPUS` | Cores for dedicated pool (exclusive per container) |
+| `ERGON_SHARED_CPUS` | `0` | Cores for shared pool (overcommit allowed) |
+| `ERGON_DEDICATED_MEM_MB` | `ERGON_TOTAL_MEM_MB` | MB for dedicated pool |
+| `ERGON_SHARED_MEM_MB` | `0` | MB for shared pool |
+| `ERGON_MAX_CONTAINERS` | `0` (unlimited) | Max concurrent containers |
+| `ERGON_LOG_OUTPUT_MAX_LINES` | `500` | Max lines captured per stream (stdout/stderr) |
+| `ERGON_LOG_OUTPUT_MAX_BYTES` | `512000` | Max bytes captured per stream (stdout/stderr) |
+| `ERGON_ENCRYPTION_KEY` | *(ephemeral)* | Hex-encoded 32-byte key for secret encryption (see below) |
+| `ERGON_DB_PATH` | `/data/ergon.db` | SQLite database path |
+| `ERGON_TLS_CERT` | *(none)* | Path to TLS certificate file (enables HTTPS) |
+| `ERGON_TLS_KEY` | *(none)* | Path to TLS private key file (must be set with TLS_CERT) |
 
 ### Encryption Key
 
-Launcher encrypts all secrets (stored via `launcher secrets set`) at rest using AES-256-GCM. This requires a 32-byte key provided as 64 hex characters via the `LAUNCHER_ENCRYPTION_KEY` environment variable.
+Ergon encrypts all secrets (stored via `ergon secrets set`) at rest using AES-256-GCM. This requires a 32-byte key provided as 64 hex characters via the `ERGON_ENCRYPTION_KEY` environment variable.
 
-**If you do not set `LAUNCHER_ENCRYPTION_KEY`, Launcher generates a random ephemeral key on every start. This means all stored secrets become unreadable after a restart.** You must set a persistent key for any non-throwaway deployment.
+**If you do not set `ERGON_ENCRYPTION_KEY`, Ergon generates a random ephemeral key on every start. This means all stored secrets become unreadable after a restart.** You must set a persistent key for any non-throwaway deployment.
 
 Generate a key:
 
@@ -199,10 +199,10 @@ Then set it:
 
 ```bash
 # In .env or docker-compose.yml environment section
-LAUNCHER_ENCRYPTION_KEY=your64hexchars
+ERGON_ENCRYPTION_KEY=your64hexchars
 
 # Or inline
-LAUNCHER_ENCRYPTION_KEY=$(openssl rand -hex 32) docker compose up -d
+ERGON_ENCRYPTION_KEY=$(openssl rand -hex 32) docker compose up -d
 ```
 
 Store this key securely. If you lose it, existing secrets cannot be decrypted.
@@ -218,8 +218,8 @@ By default, all resources go to dedicated and the shared pool is disabled. Set o
 
 Example — 50/50 split on an 8-core, 16GB machine:
 ```
-LAUNCHER_DEDICATED_CPUS=4  LAUNCHER_SHARED_CPUS=4
-LAUNCHER_DEDICATED_MEM_MB=8192  LAUNCHER_SHARED_MEM_MB=8192
+ERGON_DEDICATED_CPUS=4  ERGON_SHARED_CPUS=4
+ERGON_DEDICATED_MEM_MB=8192  ERGON_SHARED_MEM_MB=8192
 ```
 
 When launching a container, specify `"pool": "shared"` in the request body to use the shared pool. Default is `"dedicated"`.
@@ -232,83 +232,83 @@ When launching a container, specify `"pool": "shared"` in the request body to us
 go install ./cli
 ```
 
-This installs the `launcher` binary to your `$GOBIN` (usually `~/go/bin`).
+This installs the `ergon` binary to your `$GOBIN` (usually `~/go/bin`).
 
 ### Configure
 
 Store your connection settings so you don't need to pass them every time:
 
 ```bash
-launcher auth set --host http://localhost:8080 --token $TOKEN
-launcher auth show
+ergon auth set --host http://localhost:8080 --token $TOKEN
+ergon auth show
 ```
 
-You can also use environment variables (`LAUNCHER_HOST`, `LAUNCHER_API_TOKEN`) or flags (`--host`, `--token`) per-command.
+You can also use environment variables (`ERGON_HOST`, `ERGON_API_TOKEN`) or flags (`--host`, `--token`) per-command.
 
 ### Usage
 
 ```bash
 # Server status
-launcher status
+ergon status
 
 # Run a container
-launcher containers run alpine:latest --memory 256 --cpus 1 -- echo hello
+ergon containers run alpine:latest --memory 256 --cpus 1 -- echo hello
 
 # List running containers
-launcher containers list
+ergon containers list
 
 # Remove a container
-launcher containers rm <container-id>
+ergon containers rm <container-id>
 
 # Pull an image
-launcher images pull alpine:latest
+ergon images pull alpine:latest
 
 # List image tags
-launcher images tags alpine
+ergon images tags alpine
 
 # Manage environments
-launcher environments list
-launcher environments create staging
-launcher environments rm staging
+ergon environments list
+ergon environments create staging
+ergon environments rm staging
 
 # Manage secrets within an environment
-launcher secrets list staging
-launcher secrets set staging DB_HOST db.internal
-launcher secrets import staging secrets.env
+ergon secrets list staging
+ergon secrets set staging DB_HOST db.internal
+ergon secrets import staging secrets.env
 
 # Manage private registries
-launcher registries list
-launcher registries add ghcr.io --username user --password token
-launcher registries rm ghcr.io
+ergon registries list
+ergon registries add ghcr.io --username user --password token
+ergon registries rm ghcr.io
 
 # Set up image polling
-launcher images polls list
-launcher images polls create myapp:latest --interval 300
+ergon images polls list
+ergon images polls create myapp:latest --interval 300
 
 # View logs
-launcher logs --limit 20
-launcher actions --limit 10
+ergon logs --limit 20
+ergon actions --limit 10
 ```
 
 ## Architecture
 
 ```
-launcher/
+ergon/
 ├── main.go           # Entrypoint, graceful shutdown
 ├── config/           # Env-based config, CPU/RAM detection
 ├── store/            # SQLite persistence via Goose migrations
 ├── docker/           # Docker client, resource gating, container lifecycle
 ├── api/              # Echo HTTP server, Bearer auth, all endpoints
-├── cli/              # CLI client (launcher binary)
+├── cli/              # CLI client (ergon binary)
 ├── secrets/          # AES-256-GCM encryption engine
 ├── Dockerfile        # Multi-stage alpine build
 └── docker-compose.yml
 ```
 
-- Containers are labelled `managed-by=launcher` so only launcher-created containers appear in listings
+- Containers are labelled `managed-by=ergon` so only ergon-created containers appear in listings
 - Containers use `AutoRemove: true` — Docker cleans them up after exit
 - A background goroutine per container watches for completion, enforces timeouts, records logs, and releases resources
-- `restart: always` in compose ensures the launcher recovers from crashes
+- `restart: always` in compose ensures the ergon recovers from crashes
 - SQLite WAL mode ensures the database survives unclean shutdowns
 
 ## Development
@@ -318,8 +318,8 @@ launcher/
 go test ./...
 
 # Build
-go build -o launcher .
+go build -o ergon .
 
 # Run locally (requires Docker)
-LAUNCHER_DB_PATH=./launcher.db ./launcher
+ERGON_DB_PATH=./ergon.db ./ergon
 ```

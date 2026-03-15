@@ -1,6 +1,6 @@
 openapi: "3.0.3"
 info:
-  title: Launcher API
+  title: Ergon API
   description: Container orchestration API with resource pooling, image management, and environment-scoped secrets.
   version: "1.0.0"
 
@@ -558,7 +558,7 @@ paths:
           required: true
           schema:
             type: string
-          description: Container ID or launcher name.
+          description: Container ID or ergon name.
       responses:
         "200":
           description: Container stopped.

@@ -1,25 +1,25 @@
 services:
-  launcher:
+  ergon:
     build: .
     restart: always
     ports:
       - "8080:8080"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
-      - launcher-data:/data
+      - ergon-data:/data
     environment:
-      - LAUNCHER_API_TOKEN=${LAUNCHER_API_TOKEN:-}
-      - LAUNCHER_ENCRYPTION_KEY=${LAUNCHER_ENCRYPTION_KEY:-}
+      - ERGON_API_TOKEN=${ERGON_API_TOKEN:-}
+      - ERGON_ENCRYPTION_KEY=${ERGON_ENCRYPTION_KEY:-}
       # Override resource detection if needed:
-      # - LAUNCHER_TOTAL_CPUS=4
-      # - LAUNCHER_TOTAL_MEM_MB=8192
-      # - LAUNCHER_MAX_CONTAINERS=20
+      # - ERGON_TOTAL_CPUS=4
+      # - ERGON_TOTAL_MEM_MB=8192
+      # - ERGON_MAX_CONTAINERS=20
       # Pool split (defaults: all to dedicated, shared disabled):
-      # - LAUNCHER_DEDICATED_CPUS=2
-      # - LAUNCHER_SHARED_CPUS=2
-      # - LAUNCHER_DEDICATED_MEM_MB=4096
-      # - LAUNCHER_SHARED_MEM_MB=4096
-      - LAUNCHER_DB_PATH=/data/launcher.db
+      # - ERGON_DEDICATED_CPUS=2
+      # - ERGON_SHARED_CPUS=2
+      # - ERGON_DEDICATED_MEM_MB=4096
+      # - ERGON_SHARED_MEM_MB=4096
+      - ERGON_DB_PATH=/data/ergon.db
 
 volumes:
-  launcher-data:
+  ergon-data:

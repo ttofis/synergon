@@ -9,18 +9,18 @@ import (
 	"syscall"
 	"time"
 
-	"launcher/api"
-	"launcher/config"
-	"launcher/docker"
-	"launcher/secrets"
-	"launcher/store"
+	"ergon/api"
+	"ergon/config"
+	"ergon/docker"
+	"ergon/secrets"
+	"ergon/store"
 )
 
 const banner = `
- _      _   _   _ _  _  ___ _  _ ___ ___
-| |    /_\ | | | | \| |/ __| || | __| _ \
-| |__ / _ \| |_| | .  | (__| __ | _||   /
-|____/_/ \_\\___/|_|\_|\___|_||_|___|_|_\  %s
+ ___ ___ ___ ___  _  _
+| __| _ \ __|   \| \| |
+| _||   / _|| |) | .  |
+|___|_|_\___|___/|_|\_|  %s
 `
 
 var version = "v0.0.1"

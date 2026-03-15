@@ -9,7 +9,7 @@ import (
 
 func tempStore(t *testing.T) *Store {
 	t.Helper()
-	f, err := os.CreateTemp("", "launcher-test-*.db")
+	f, err := os.CreateTemp("", "ergon-test-*.db")
 	if err != nil {
 		t.Fatal(err)
 	}

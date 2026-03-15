@@ -8,9 +8,9 @@ import (
 
 	"github.com/docker/docker/client"
 
-	"launcher/config"
-	"launcher/secrets"
-	"launcher/store"
+	"ergon/config"
+	"ergon/secrets"
+	"ergon/store"
 )
 
 // RunRequest describes a container to launch.

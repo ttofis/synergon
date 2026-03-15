@@ -6,13 +6,13 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=1 go build -o /launcher .
+RUN CGO_ENABLED=1 go build -o /ergon .
 
 FROM alpine:3.21
 RUN apk add --no-cache ca-certificates
-COPY --from=builder /launcher /usr/local/bin/launcher
+COPY --from=builder /ergon /usr/local/bin/ergon
 
 VOLUME /data
 EXPOSE 8080
 
-ENTRYPOINT ["launcher"]
+ENTRYPOINT ["ergon"]

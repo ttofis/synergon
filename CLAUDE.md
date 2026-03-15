@@ -1,4 +1,4 @@
-# Launcher
+# Ergon
 
 ## Rules
 

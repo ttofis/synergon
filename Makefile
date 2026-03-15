@@ -6,9 +6,9 @@ ifneq (,$(wildcard ./.env))
 	export
 endif
 
-BINARY    := launcher
+BINARY    := ergon
 CLI_DIR   := cli
-IMAGE     := launcher
+IMAGE     := ergon
 
 ## build: Build the server binary
 build:
@@ -56,7 +56,7 @@ docker-logs:
 
 ## cli-build: Build the CLI binary
 cli-build:
-	cd $(CLI_DIR) && go build -o launcher-cli .
+	cd $(CLI_DIR) && go build -o ergon-cli .
 
 ## cli-install: Install the CLI to $GOPATH/bin
 cli-install:

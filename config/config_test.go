@@ -7,10 +7,10 @@ import (
 
 func TestLoadDefaults(t *testing.T) {
 	// Clear any env that would interfere
-	os.Unsetenv("LAUNCHER_API_TOKEN")
-	os.Unsetenv("LAUNCHER_TOTAL_CPUS")
-	os.Unsetenv("LAUNCHER_TOTAL_MEM_MB")
-	os.Unsetenv("LAUNCHER_MAX_CONTAINERS")
+	os.Unsetenv("ERGON_API_TOKEN")
+	os.Unsetenv("ERGON_TOTAL_CPUS")
+	os.Unsetenv("ERGON_TOTAL_MEM_MB")
+	os.Unsetenv("ERGON_MAX_CONTAINERS")
 
 	cfg, err := Load()
 	if err != nil {
@@ -35,15 +35,15 @@ func TestLoadDefaults(t *testing.T) {
 }
 
 func TestLoadFromEnv(t *testing.T) {
-	t.Setenv("LAUNCHER_PORT", "9090")
-	t.Setenv("LAUNCHER_API_TOKEN", "testtoken123")
-	t.Setenv("LAUNCHER_TOTAL_CPUS", "8")
-	t.Setenv("LAUNCHER_TOTAL_MEM_MB", "16384")
-	t.Setenv("LAUNCHER_MAX_CONTAINERS", "50")
-	t.Setenv("LAUNCHER_DEDICATED_CPUS", "4")
-	t.Setenv("LAUNCHER_SHARED_CPUS", "4")
-	t.Setenv("LAUNCHER_DEDICATED_MEM_MB", "8192")
-	t.Setenv("LAUNCHER_SHARED_MEM_MB", "8192")
+	t.Setenv("ERGON_PORT", "9090")
+	t.Setenv("ERGON_API_TOKEN", "testtoken123")
+	t.Setenv("ERGON_TOTAL_CPUS", "8")
+	t.Setenv("ERGON_TOTAL_MEM_MB", "16384")
+	t.Setenv("ERGON_MAX_CONTAINERS", "50")
+	t.Setenv("ERGON_DEDICATED_CPUS", "4")
+	t.Setenv("ERGON_SHARED_CPUS", "4")
+	t.Setenv("ERGON_DEDICATED_MEM_MB", "8192")
+	t.Setenv("ERGON_SHARED_MEM_MB", "8192")
 
 	cfg, err := Load()
 	if err != nil {
@@ -81,8 +81,8 @@ func TestLoadFromEnv(t *testing.T) {
 
 func TestLoadPoolDefaults(t *testing.T) {
 	// When no pool env vars set, all resources go to dedicated
-	t.Setenv("LAUNCHER_TOTAL_CPUS", "4")
-	t.Setenv("LAUNCHER_TOTAL_MEM_MB", "8192")
+	t.Setenv("ERGON_TOTAL_CPUS", "4")
+	t.Setenv("ERGON_TOTAL_MEM_MB", "8192")
 
 	cfg, err := Load()
 	if err != nil {
@@ -104,22 +104,22 @@ func TestLoadPoolDefaults(t *testing.T) {
 }
 
 func TestLoadPoolExceedsTotal(t *testing.T) {
-	t.Setenv("LAUNCHER_TOTAL_CPUS", "4")
-	t.Setenv("LAUNCHER_TOTAL_MEM_MB", "8192")
-	t.Setenv("LAUNCHER_DEDICATED_CPUS", "3")
-	t.Setenv("LAUNCHER_SHARED_CPUS", "3")
+	t.Setenv("ERGON_TOTAL_CPUS", "4")
+	t.Setenv("ERGON_TOTAL_MEM_MB", "8192")
+	t.Setenv("ERGON_DEDICATED_CPUS", "3")
+	t.Setenv("ERGON_SHARED_CPUS", "3")
 
 	_, err := Load()
 	if err == nil {
-		t.Error("expected error when LAUNCHER_DEDICATED_CPUS + LAUNCHER_SHARED_CPUS > LAUNCHER_TOTAL_CPUS")
+		t.Error("expected error when ERGON_DEDICATED_CPUS + ERGON_SHARED_CPUS > ERGON_TOTAL_CPUS")
 	}
 }
 
 func TestLoadPoolBothZero(t *testing.T) {
-	t.Setenv("LAUNCHER_TOTAL_CPUS", "4")
-	t.Setenv("LAUNCHER_TOTAL_MEM_MB", "8192")
-	t.Setenv("LAUNCHER_DEDICATED_CPUS", "0")
-	t.Setenv("LAUNCHER_SHARED_CPUS", "0")
+	t.Setenv("ERGON_TOTAL_CPUS", "4")
+	t.Setenv("ERGON_TOTAL_MEM_MB", "8192")
+	t.Setenv("ERGON_DEDICATED_CPUS", "0")
+	t.Setenv("ERGON_SHARED_CPUS", "0")
 
 	_, err := Load()
 	if err == nil {
@@ -128,8 +128,8 @@ func TestLoadPoolBothZero(t *testing.T) {
 }
 
 func TestLoadLogOutputLimitsDefaults(t *testing.T) {
-	t.Setenv("LAUNCHER_TOTAL_CPUS", "4")
-	t.Setenv("LAUNCHER_TOTAL_MEM_MB", "8192")
+	t.Setenv("ERGON_TOTAL_CPUS", "4")
+	t.Setenv("ERGON_TOTAL_MEM_MB", "8192")
 
 	cfg, err := Load()
 	if err != nil {
@@ -144,10 +144,10 @@ func TestLoadLogOutputLimitsDefaults(t *testing.T) {
 }
 
 func TestLoadLogOutputLimitsFromEnv(t *testing.T) {
-	t.Setenv("LAUNCHER_TOTAL_CPUS", "4")
-	t.Setenv("LAUNCHER_TOTAL_MEM_MB", "8192")
-	t.Setenv("LAUNCHER_LOG_OUTPUT_MAX_LINES", "1000")
-	t.Setenv("LAUNCHER_LOG_OUTPUT_MAX_BYTES", "1048576")
+	t.Setenv("ERGON_TOTAL_CPUS", "4")
+	t.Setenv("ERGON_TOTAL_MEM_MB", "8192")
+	t.Setenv("ERGON_LOG_OUTPUT_MAX_LINES", "1000")
+	t.Setenv("ERGON_LOG_OUTPUT_MAX_BYTES", "1048576")
 
 	cfg, err := Load()
 	if err != nil {
@@ -162,20 +162,20 @@ func TestLoadLogOutputLimitsFromEnv(t *testing.T) {
 }
 
 func TestLoadLogOutputLimitsInvalid(t *testing.T) {
-	t.Setenv("LAUNCHER_TOTAL_CPUS", "4")
-	t.Setenv("LAUNCHER_TOTAL_MEM_MB", "8192")
-	t.Setenv("LAUNCHER_LOG_OUTPUT_MAX_LINES", "notanumber")
+	t.Setenv("ERGON_TOTAL_CPUS", "4")
+	t.Setenv("ERGON_TOTAL_MEM_MB", "8192")
+	t.Setenv("ERGON_LOG_OUTPUT_MAX_LINES", "notanumber")
 
 	_, err := Load()
 	if err == nil {
-		t.Error("expected error for invalid LAUNCHER_LOG_OUTPUT_MAX_LINES")
+		t.Error("expected error for invalid ERGON_LOG_OUTPUT_MAX_LINES")
 	}
 }
 
 func TestLoadTLSPartialConfig(t *testing.T) {
-	t.Setenv("LAUNCHER_TLS_CERT", "/path/to/cert.pem")
+	t.Setenv("ERGON_TLS_CERT", "/path/to/cert.pem")
 	// TLS_KEY intentionally not set
-	os.Unsetenv("LAUNCHER_TLS_KEY")
+	os.Unsetenv("ERGON_TLS_KEY")
 
 	_, err := Load()
 	if err == nil {
@@ -184,10 +184,10 @@ func TestLoadTLSPartialConfig(t *testing.T) {
 }
 
 func TestLoadTLSFullConfig(t *testing.T) {
-	t.Setenv("LAUNCHER_TOTAL_CPUS", "4")
-	t.Setenv("LAUNCHER_TOTAL_MEM_MB", "8192")
-	t.Setenv("LAUNCHER_TLS_CERT", "/path/to/cert.pem")
-	t.Setenv("LAUNCHER_TLS_KEY", "/path/to/key.pem")
+	t.Setenv("ERGON_TOTAL_CPUS", "4")
+	t.Setenv("ERGON_TOTAL_MEM_MB", "8192")
+	t.Setenv("ERGON_TLS_CERT", "/path/to/cert.pem")
+	t.Setenv("ERGON_TLS_KEY", "/path/to/key.pem")
 
 	cfg, err := Load()
 	if err != nil {
@@ -202,10 +202,10 @@ func TestLoadTLSFullConfig(t *testing.T) {
 }
 
 func TestLoadInvalidEnv(t *testing.T) {
-	t.Setenv("LAUNCHER_TOTAL_CPUS", "notanumber")
+	t.Setenv("ERGON_TOTAL_CPUS", "notanumber")
 	_, err := Load()
 	if err == nil {
-		t.Error("expected error for invalid LAUNCHER_TOTAL_CPUS")
+		t.Error("expected error for invalid ERGON_TOTAL_CPUS")
 	}
 }
 

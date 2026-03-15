@@ -18,7 +18,7 @@ func TestSaveAndLoadConfig(t *testing.T) {
 	}
 
 	// Verify file exists with restricted permissions
-	info, err := os.Stat(filepath.Join(dir, ".launcher", "config.json"))
+	info, err := os.Stat(filepath.Join(dir, ".ergon", "config.json"))
 	if err != nil {
 		t.Fatalf("config file not found: %v", err)
 	}

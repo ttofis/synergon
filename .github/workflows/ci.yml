@@ -79,12 +79,12 @@ jobs:
         run: |
           ext=""
           if [ "$GOOS" = "windows" ]; then ext=".exe"; fi
-          go build -o launcher-cli-${GOOS}-${GOARCH}${ext} .
+          go build -o ergon-${GOOS}-${GOARCH}${ext} .
 
       - uses: actions/upload-artifact@v4
         with:
-          name: launcher-cli-${{ matrix.goos }}-${{ matrix.goarch }}
-          path: cli/launcher-cli-*
+          name: ergon-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: cli/ergon-*
 
   build:
     runs-on: ubuntu-latest

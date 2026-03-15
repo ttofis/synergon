@@ -134,15 +134,15 @@ func (m *Manager) Run(ctx context.Context, req RunRequest) (*RunResponse, error)
 	memBytes := req.MemoryMB * 1024 * 1024
 
 	labels := map[string]string{
-		"managed-by":           "launcher",
-		"launcher.environment": req.Environment,
-		"launcher.timeout-sec": strconv.Itoa(req.TimeoutSec),
-		"launcher.memory-mb":   strconv.FormatInt(req.MemoryMB, 10),
-		"launcher.cpus":        strconv.FormatInt(req.CPUs, 10),
-		"launcher.pool":        req.Pool,
+		"managed-by":           "ergon",
+		"ergon.environment": req.Environment,
+		"ergon.timeout-sec": strconv.Itoa(req.TimeoutSec),
+		"ergon.memory-mb":   strconv.FormatInt(req.MemoryMB, 10),
+		"ergon.cpus":        strconv.FormatInt(req.CPUs, 10),
+		"ergon.pool":        req.Pool,
 	}
 	if req.Name != "" {
-		labels["launcher.name"] = req.Name
+		labels["ergon.name"] = req.Name
 	}
 
 	containerCfg := &container.Config{
@@ -334,14 +334,14 @@ func truncateLines(s string, n int) string {
 	return b.String()
 }
 
-// ListRunning returns launcher-managed containers that are currently running.
+// ListRunning returns ergon-managed containers that are currently running.
 // If environment is "global" or empty, returns all. Otherwise filters by env label.
 func (m *Manager) ListRunning(ctx context.Context, environment string) ([]ContainerInfo, error) {
 	f := filters.NewArgs()
-	f.Add("label", "managed-by=launcher")
+	f.Add("label", "managed-by=ergon")
 	f.Add("status", "running")
 	if environment != "" && environment != "global" {
-		f.Add("label", "launcher.environment="+environment)
+		f.Add("label", "ergon.environment="+environment)
 	}
 
 	containers, err := m.cli.ContainerList(ctx, container.ListOptions{Filters: f})
@@ -353,19 +353,19 @@ func (m *Manager) ListRunning(ctx context.Context, environment string) ([]Contai
 	for _, c := range containers {
 		out = append(out, ContainerInfo{
 			ContainerID: c.ID,
-			Name:        c.Labels["launcher.name"],
+			Name:        c.Labels["ergon.name"],
 			Image:       c.Image,
 			Command:     c.Command,
 			State:       c.State,
 			Status:      c.Status,
-			Environment: c.Labels["launcher.environment"],
+			Environment: c.Labels["ergon.environment"],
 			CreatedAt:   c.Created,
 		})
 	}
 	return out, nil
 }
 
-// Delete stops and removes a single launcher-managed container by ID or name.
+// Delete stops and removes a single ergon-managed container by ID or name.
 func (m *Manager) Delete(ctx context.Context, idOrName string) error {
 	// Try to resolve as a name first
 	id, err := m.resolveContainer(ctx, idOrName)
@@ -383,21 +383,21 @@ func (m *Manager) Delete(ctx context.Context, idOrName string) error {
 }
 
 // resolveContainer resolves an ID or name to a container ID, verifying it's
-// managed by launcher.
+// managed by ergon.
 func (m *Manager) resolveContainer(ctx context.Context, idOrName string) (string, error) {
 	// First try direct lookup (works for IDs and Docker container names)
 	inspect, err := m.cli.ContainerInspect(ctx, idOrName)
 	if err == nil {
-		if inspect.Config.Labels["managed-by"] != "launcher" {
-			return "", fmt.Errorf("container %s is not managed by launcher", idOrName)
+		if inspect.Config.Labels["managed-by"] != "ergon" {
+			return "", fmt.Errorf("container %s is not managed by ergon", idOrName)
 		}
 		return inspect.ID, nil
 	}
 
-	// Fall back to searching by launcher.name label
+	// Fall back to searching by ergon.name label
 	f := filters.NewArgs()
-	f.Add("label", "managed-by=launcher")
-	f.Add("label", "launcher.name="+idOrName)
+	f.Add("label", "managed-by=ergon")
+	f.Add("label", "ergon.name="+idOrName)
 	f.Add("status", "running")
 
 	containers, listErr := m.cli.ContainerList(ctx, container.ListOptions{Filters: f})
@@ -411,11 +411,11 @@ func (m *Manager) resolveContainer(ctx context.Context, idOrName string) (string
 	return containers[0].ID, nil
 }
 
-// isNameInUse checks if any running launcher-managed container has the given name.
+// isNameInUse checks if any running ergon-managed container has the given name.
 func (m *Manager) isNameInUse(ctx context.Context, name string) (bool, error) {
 	f := filters.NewArgs()
-	f.Add("label", "managed-by=launcher")
-	f.Add("label", "launcher.name="+name)
+	f.Add("label", "managed-by=ergon")
+	f.Add("label", "ergon.name="+name)
 	f.Add("status", "running")
 
 	containers, err := m.cli.ContainerList(ctx, container.ListOptions{Filters: f})
@@ -425,14 +425,14 @@ func (m *Manager) isNameInUse(ctx context.Context, name string) (bool, error) {
 	return len(containers) > 0, nil
 }
 
-// DeleteAll stops and removes all launcher-managed containers.
+// DeleteAll stops and removes all ergon-managed containers.
 // If environment is "global" or empty, deletes all. Otherwise filters by env label.
 func (m *Manager) DeleteAll(ctx context.Context, environment string) (int, error) {
 	f := filters.NewArgs()
-	f.Add("label", "managed-by=launcher")
+	f.Add("label", "managed-by=ergon")
 	f.Add("status", "running")
 	if environment != "" && environment != "global" {
-		f.Add("label", "launcher.environment="+environment)
+		f.Add("label", "ergon.environment="+environment)
 	}
 
 	containers, err := m.cli.ContainerList(ctx, container.ListOptions{Filters: f})

@@ -10,8 +10,8 @@ import (
 
 	"github.com/labstack/echo/v4"
 
-	"launcher/secrets"
-	"launcher/store"
+	"ergon/secrets"
+	"ergon/store"
 )
 
 // ---------------------------------------------------------------------------

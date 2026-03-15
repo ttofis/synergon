@@ -8,9 +8,9 @@ import (
 
 	"github.com/labstack/echo/v4"
 
-	"launcher/docker"
-	"launcher/secrets"
-	"launcher/store"
+	"ergon/docker"
+	"ergon/secrets"
+	"ergon/store"
 )
 
 // PUT /registries
