@@ -1,6 +1,6 @@
 # Ergon
 
-Lightweight Docker container orchestrator that runs as a Docker container itself. Exposes an authenticated API to launch containers with resource limits (CPU, RAM), timeouts, and execution logging.
+Ergon (ἔργον — "work") is a lightweight, task-based container orchestrator for small ephemeral workloads. It runs as a Docker container itself and exposes an authenticated API to dispatch short-lived worker containers with resource limits (CPU, RAM), timeouts, and execution logging. Think of it as a minimal job runner: submit a task, Ergon spins up an isolated container, captures its output, and cleans up when it's done.
 
 ## Quick Start
 
