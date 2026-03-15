@@ -1,7 +1,10 @@
 package main
 
 import (
+	"bufio"
 	"fmt"
+	"os"
+	"strings"
 
 	"github.com/urfave/cli/v2"
 )
@@ -80,6 +83,53 @@ func secretsCommand() *cli.Command {
 					return nil
 				},
 			},
+			{
+				Name:      "import",
+				Usage:     "Import secrets from an env file into an environment",
+				ArgsUsage: "<environment> <file>",
+				Action: func(c *cli.Context) error {
+					if c.NArg() < 2 {
+						return fmt.Errorf("usage: secrets import <environment> <file>")
+					}
+					env := c.Args().Get(0)
+					path := c.Args().Get(1)
+
+					f, err := os.Open(path)
+					if err != nil {
+						return fmt.Errorf("opening %s: %w", path, err)
+					}
+					defer f.Close()
+
+					client := clientFromCtx(c)
+					count := 0
+					scanner := bufio.NewScanner(f)
+					for scanner.Scan() {
+						line := strings.TrimSpace(scanner.Text())
+						if line == "" || strings.HasPrefix(line, "#") {
+							continue
+						}
+						key, value, ok := strings.Cut(line, "=")
+						if !ok {
+							continue
+						}
+						key = strings.TrimSpace(key)
+						value = strings.TrimSpace(value)
+						if key == "" {
+							continue
+						}
+						if _, err := client.SetSecret(env, key, value); err != nil {
+							return fmt.Errorf("setting %s: %w", key, err)
+						}
+						count++
+					}
+					if err := scanner.Err(); err != nil {
+						return fmt.Errorf("reading %s: %w", path, err)
+					}
+					printOK(fmt.Sprintf("Imported %d secrets into %s", count, env))
+					return nil
+				},
+			},
 		},
 	}
 }
+

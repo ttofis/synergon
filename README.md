@@ -272,6 +272,7 @@ launcher environments rm staging
 # Manage secrets within an environment
 launcher secrets list staging
 launcher secrets set staging DB_HOST db.internal
+launcher secrets import staging secrets.env
 
 # Manage private registries
 launcher registries list

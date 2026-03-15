@@ -42,9 +42,9 @@ clean:
 docker-build:
 	docker build -t $(IMAGE) .
 
-## docker-up: Start services with docker compose
+## docker-up: Build and start services with docker compose
 docker-up:
-	docker compose up -d
+	docker compose up -d --build
 
 ## docker-down: Stop services
 docker-down:
