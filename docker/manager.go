@@ -571,6 +571,117 @@ func (m *Manager) DeleteAll(ctx context.Context, environment string) (int, error
 	return stopped, nil
 }
 
+// CheckImageForUpdate pulls the latest version of an image and compares its
+// digest to the most recent pull on record. If the digest has changed, it records
+// the pull, logs the update, and returns the new digest. If unchanged, it returns
+// empty string with changed=false.
+func (m *Manager) CheckImageForUpdate(ctx context.Context, imageName, environment string) (string, bool, error) {
+	if environment == "" {
+		environment = "global"
+	}
+
+	// Get current digest before pulling
+	currentPulls, err := m.store.ImagePullHistory(imageName, 1, environment)
+	if err != nil {
+		return "", false, fmt.Errorf("checking pull history: %w", err)
+	}
+	var currentDigest string
+	if len(currentPulls) > 0 {
+		currentDigest = currentPulls[0].Digest
+	}
+
+	// Pull latest
+	reader, err := m.cli.ImagePull(ctx, imageName, image.PullOptions{
+		RegistryAuth: m.registryAuth(imageName),
+	})
+	if err != nil {
+		return "", false, fmt.Errorf("pulling image: %w", err)
+	}
+	defer reader.Close()
+	if _, err = io.Copy(io.Discard, reader); err != nil {
+		return "", false, fmt.Errorf("reading pull response: %w", err)
+	}
+
+	inspect, err := m.cli.ImageInspect(ctx, imageName)
+	if err != nil {
+		return "", false, fmt.Errorf("inspecting image: %w", err)
+	}
+	newDigest := inspect.ID
+
+	if newDigest == currentDigest {
+		return "", false, nil
+	}
+
+	// New version found
+	if err := m.store.RecordImagePull(imageName, newDigest, environment, 7); err != nil {
+		return "", false, fmt.Errorf("recording pull: %w", err)
+	}
+
+	slog.Info("image update detected",
+		"image", imageName,
+		"environment", environment,
+		"old_digest", currentDigest,
+		"new_digest", newDigest,
+	)
+
+	return newDigest, true, nil
+}
+
+// StartPollLoop runs a background goroutine that checks for image updates based
+// on configured poll intervals. It ticks every 30 seconds and processes any polls
+// that are due.
+func (m *Manager) StartPollLoop(ctx context.Context) {
+	// Run an initial check immediately
+	m.runDuePolls(ctx)
+
+	go func() {
+		ticker := time.NewTicker(30 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				m.runDuePolls(ctx)
+			}
+		}
+	}()
+}
+
+func (m *Manager) runDuePolls(ctx context.Context) {
+	polls, err := m.store.DueImagePolls()
+	if err != nil {
+		slog.Error("failed to fetch due image polls", "error", err)
+		return
+	}
+
+	for _, p := range polls {
+		select {
+		case <-ctx.Done():
+			return
+		default:
+		}
+
+		newDigest, changed, err := m.CheckImageForUpdate(ctx, p.Image, p.Environment)
+		if err != nil {
+			slog.Error("image poll check failed",
+				"image", p.Image,
+				"environment", p.Environment,
+				"error", err,
+			)
+		} else if changed {
+			// Record an action for the auto-update
+			if _, err := m.store.InsertAction("images.poll_update", p.Image+" -> "+newDigest, "system", p.Environment); err != nil {
+				slog.Error("failed to record poll update action", "error", err)
+			}
+		}
+
+		if err := m.store.TouchImagePoll(p.ID); err != nil {
+			slog.Error("failed to update poll timestamp", "id", p.ID, "error", err)
+		}
+	}
+}
+
 func (m *Manager) Close() error {
 	return m.cli.Close()
 }

@@ -71,6 +71,11 @@ func main() {
 	defer pruneCancel()
 	s.StartPruneLoop(pruneCtx, 1*time.Hour, 7*24*time.Hour)
 
+	// Start image poll loop — checks for due polls every 30s
+	pollCtx, pollCancel := context.WithCancel(context.Background())
+	defer pollCancel()
+	mgr.StartPollLoop(pollCtx)
+
 	e := api.New(cfg, mgr, s, sec)
 
 	// Start server in goroutine

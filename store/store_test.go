@@ -415,6 +415,186 @@ func TestRecentActionsEnvironmentFilter(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
+// Image polls
+// ---------------------------------------------------------------------------
+
+func TestCreateAndListImagePolls(t *testing.T) {
+	s := tempStore(t)
+	s.CreateEnvironment("staging")
+
+	if err := s.CreateImagePoll("alpine:latest", "global", 600); err != nil {
+		t.Fatalf("CreateImagePoll: %v", err)
+	}
+	if err := s.CreateImagePoll("nginx:latest", "staging", 300); err != nil {
+		t.Fatalf("CreateImagePoll: %v", err)
+	}
+
+	// List all
+	all, err := s.ListImagePolls("global")
+	if err != nil {
+		t.Fatalf("ListImagePolls: %v", err)
+	}
+	if len(all) != 2 {
+		t.Fatalf("expected 2 polls, got %d", len(all))
+	}
+
+	// List by environment
+	staging, err := s.ListImagePolls("staging")
+	if err != nil {
+		t.Fatalf("ListImagePolls staging: %v", err)
+	}
+	if len(staging) != 1 {
+		t.Fatalf("expected 1 staging poll, got %d", len(staging))
+	}
+	if staging[0].Image != "nginx:latest" {
+		t.Errorf("expected nginx:latest, got %s", staging[0].Image)
+	}
+	if staging[0].IntervalSec != 300 {
+		t.Errorf("expected interval 300, got %d", staging[0].IntervalSec)
+	}
+}
+
+func TestCreateImagePollDuplicate(t *testing.T) {
+	s := tempStore(t)
+
+	s.CreateImagePoll("alpine:latest", "global", 600)
+	err := s.CreateImagePoll("alpine:latest", "global", 300)
+	if err == nil {
+		t.Error("expected error creating duplicate poll")
+	}
+}
+
+func TestCreateImagePollInvalidInterval(t *testing.T) {
+	s := tempStore(t)
+
+	if err := s.CreateImagePoll("alpine:latest", "global", 0); err == nil {
+		t.Error("expected error for zero interval")
+	}
+	if err := s.CreateImagePoll("alpine:latest", "global", -1); err == nil {
+		t.Error("expected error for negative interval")
+	}
+}
+
+func TestUpdateImagePoll(t *testing.T) {
+	s := tempStore(t)
+
+	s.CreateImagePoll("alpine:latest", "global", 600)
+
+	if err := s.UpdateImagePoll("alpine:latest", "global", 120); err != nil {
+		t.Fatalf("UpdateImagePoll: %v", err)
+	}
+
+	polls, _ := s.ListImagePolls("global")
+	if len(polls) != 1 {
+		t.Fatalf("expected 1 poll, got %d", len(polls))
+	}
+	if polls[0].IntervalSec != 120 {
+		t.Errorf("expected interval 120, got %d", polls[0].IntervalSec)
+	}
+}
+
+func TestUpdateImagePollNotFound(t *testing.T) {
+	s := tempStore(t)
+
+	err := s.UpdateImagePoll("nonexistent:latest", "global", 120)
+	if err == nil {
+		t.Error("expected error updating nonexistent poll")
+	}
+}
+
+func TestDeleteImagePoll(t *testing.T) {
+	s := tempStore(t)
+
+	s.CreateImagePoll("alpine:latest", "global", 600)
+
+	if err := s.DeleteImagePoll("alpine:latest", "global"); err != nil {
+		t.Fatalf("DeleteImagePoll: %v", err)
+	}
+
+	polls, _ := s.ListImagePolls("global")
+	if len(polls) != 0 {
+		t.Errorf("expected 0 polls after delete, got %d", len(polls))
+	}
+}
+
+func TestDeleteImagePollNotFound(t *testing.T) {
+	s := tempStore(t)
+
+	err := s.DeleteImagePoll("nonexistent:latest", "global")
+	if err == nil {
+		t.Error("expected error deleting nonexistent poll")
+	}
+}
+
+func TestDeleteEnvironmentCleansUpPolls(t *testing.T) {
+	s := tempStore(t)
+	s.CreateEnvironment("staging")
+
+	s.CreateImagePoll("alpine:latest", "staging", 600)
+	s.CreateImagePoll("nginx:latest", "staging", 300)
+
+	if err := s.DeleteEnvironment("staging"); err != nil {
+		t.Fatalf("DeleteEnvironment: %v", err)
+	}
+
+	polls, _ := s.ListImagePolls("staging")
+	if len(polls) != 0 {
+		t.Errorf("expected 0 polls after env deletion, got %d", len(polls))
+	}
+}
+
+func TestDueImagePolls(t *testing.T) {
+	s := tempStore(t)
+
+	// Create a poll that has never been checked — should be due immediately
+	s.CreateImagePoll("alpine:latest", "global", 600)
+
+	due, err := s.DueImagePolls()
+	if err != nil {
+		t.Fatalf("DueImagePolls: %v", err)
+	}
+	if len(due) != 1 {
+		t.Fatalf("expected 1 due poll (never checked), got %d", len(due))
+	}
+
+	// Touch it — should no longer be due (interval=600s)
+	if err := s.TouchImagePoll(due[0].ID); err != nil {
+		t.Fatalf("TouchImagePoll: %v", err)
+	}
+
+	due, _ = s.DueImagePolls()
+	if len(due) != 0 {
+		t.Errorf("expected 0 due polls after touch, got %d", len(due))
+	}
+
+	// Backdate last_checked_at to make it due again
+	s.db.Exec(`UPDATE image_polls SET last_checked_at = datetime('now', '-700 seconds') WHERE image = 'alpine:latest'`)
+
+	due, _ = s.DueImagePolls()
+	if len(due) != 1 {
+		t.Errorf("expected 1 due poll after backdating, got %d", len(due))
+	}
+}
+
+func TestTouchImagePoll(t *testing.T) {
+	s := tempStore(t)
+
+	s.CreateImagePoll("alpine:latest", "global", 600)
+
+	polls, _ := s.ListImagePolls("global")
+	if polls[0].LastCheckedAt != nil {
+		t.Error("expected nil last_checked_at before touch")
+	}
+
+	s.TouchImagePoll(polls[0].ID)
+
+	polls, _ = s.ListImagePolls("global")
+	if polls[0].LastCheckedAt == nil {
+		t.Error("expected non-nil last_checked_at after touch")
+	}
+}
+
+// ---------------------------------------------------------------------------
 // Pruning
 // ---------------------------------------------------------------------------
 
