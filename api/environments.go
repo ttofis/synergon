@@ -36,7 +36,7 @@ func listEnvironments(s *store.Store) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		envs, err := s.ListEnvironments()
 		if err != nil {
-			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return internalError(c, "failed to list environments", err)
 		}
 		return c.JSON(http.StatusOK, map[string]any{"environments": envs})
 	}
@@ -80,7 +80,7 @@ func setEnvVar(sec *secrets.Engine, s *store.Store) echo.HandlerFunc {
 
 		exists, err := s.EnvironmentExists(envName)
 		if err != nil {
-			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return internalError(c, "failed to check environment", err)
 		}
 		if !exists {
 			return c.JSON(http.StatusNotFound, map[string]string{"error": "environment not found"})
@@ -89,7 +89,7 @@ func setEnvVar(sec *secrets.Engine, s *store.Store) echo.HandlerFunc {
 		recordAction(s, c, "secrets.set", body.Key, envName)
 
 		if err := sec.Put(envName, body.Key, body.Value); err != nil {
-			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return internalError(c, "failed to save secret", err)
 		}
 		slog.Info("secret set", "environment", envName, "key", body.Key)
 		return c.JSON(http.StatusOK, map[string]string{
@@ -116,7 +116,7 @@ func deleteEnvVar(sec *secrets.Engine, s *store.Store) echo.HandlerFunc {
 		recordAction(s, c, "secrets.delete", body.Key, envName)
 
 		if err := sec.Delete(envName, body.Key); err != nil {
-			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return internalError(c, "failed to delete secret", err)
 		}
 		slog.Info("secret deleted", "environment", envName, "key", body.Key)
 		return c.JSON(http.StatusOK, map[string]string{
@@ -135,7 +135,7 @@ func listEnvVars(sec *secrets.Engine, s *store.Store) echo.HandlerFunc {
 
 		exists, err := s.EnvironmentExists(envName)
 		if err != nil {
-			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return internalError(c, "failed to check environment", err)
 		}
 		if !exists {
 			return c.JSON(http.StatusNotFound, map[string]string{"error": "environment not found"})
@@ -143,7 +143,7 @@ func listEnvVars(sec *secrets.Engine, s *store.Store) echo.HandlerFunc {
 
 		names, err := sec.List(envName)
 		if err != nil {
-			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return internalError(c, "failed to list secrets", err)
 		}
 		return c.JSON(http.StatusOK, map[string]any{"environment": envName, "keys": names})
 	}

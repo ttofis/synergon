@@ -38,7 +38,7 @@ func logs(s *store.Store) echo.HandlerFunc {
 		}
 		entries, err := s.RecentLogs(limit, env, before)
 		if err != nil {
-			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return internalError(c, "failed to retrieve logs", err)
 		}
 		return c.JSON(http.StatusOK, entries)
 	}
@@ -77,7 +77,7 @@ func actions(s *store.Store) echo.HandlerFunc {
 		}
 		entries, err := s.RecentActions(limit, env, before)
 		if err != nil {
-			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return internalError(c, "failed to retrieve actions", err)
 		}
 		return c.JSON(http.StatusOK, entries)
 	}

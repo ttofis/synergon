@@ -16,7 +16,7 @@ func listImages(s *store.Store) echo.HandlerFunc {
 		env := c.QueryParam("environment")
 		images, err := s.ListImages(env)
 		if err != nil {
-			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return internalError(c, "failed to list images", err)
 		}
 		return c.JSON(http.StatusOK, map[string]any{"images": images})
 	}
@@ -40,7 +40,7 @@ func pullImage(mgr *docker.Manager, s *store.Store) echo.HandlerFunc {
 
 		digest, err := mgr.PullImage(c.Request().Context(), body.Image, body.Environment)
 		if err != nil {
-			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return internalError(c, "failed to pull image", err)
 		}
 		slog.Info("image pulled", "image", body.Image, "digest", digest, "environment", body.Environment)
 		return c.JSON(http.StatusOK, map[string]string{
@@ -88,7 +88,7 @@ func listImageTags(mgr *docker.Manager, s *store.Store) echo.HandlerFunc {
 
 		tags, err := mgr.ListImageTags(c.Request().Context(), img)
 		if err != nil {
-			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return internalError(c, "failed to list image tags", err)
 		}
 		return c.JSON(http.StatusOK, map[string]any{"image": img, "tags": tags})
 	}
@@ -115,7 +115,7 @@ func createImagePoll(mgr *docker.Manager, s *store.Store) echo.HandlerFunc {
 		// Image must have been pulled first
 		allowed, err := s.IsImageAllowed(body.Image)
 		if err != nil {
-			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return internalError(c, "failed to check image status", err)
 		}
 		if !allowed {
 			return c.JSON(http.StatusConflict, map[string]string{"error": "image must be pulled before creating a poll"})
@@ -139,7 +139,7 @@ func listImagePolls(s *store.Store) echo.HandlerFunc {
 		env := c.QueryParam("environment")
 		polls, err := s.ListImagePolls(env)
 		if err != nil {
-			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return internalError(c, "failed to list image polls", err)
 		}
 		return c.JSON(http.StatusOK, map[string]any{"polls": polls})
 	}

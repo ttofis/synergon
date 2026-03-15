@@ -15,7 +15,7 @@ func runContainer(mgr *docker.Manager, s *store.Store) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		var req docker.RunRequest
 		if err := c.Bind(&req); err != nil {
-			return c.JSON(http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid request body"})
 		}
 		if req.Environment == "" {
 			req.Environment = "global"
@@ -47,7 +47,7 @@ func listContainers(mgr *docker.Manager, s *store.Store) echo.HandlerFunc {
 
 		containers, err := mgr.ListRunning(c.Request().Context(), env)
 		if err != nil {
-			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return internalError(c, "failed to list containers", err)
 		}
 		return c.JSON(http.StatusOK, containers)
 	}
@@ -75,7 +75,7 @@ func deleteAllContainers(mgr *docker.Manager, s *store.Store) echo.HandlerFunc {
 
 		stopped, err := mgr.DeleteAll(c.Request().Context(), env)
 		if err != nil {
-			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return internalError(c, "failed to delete containers", err)
 		}
 		slog.Info("all containers deleted", "environment", env, "count", stopped)
 		return c.JSON(http.StatusOK, map[string]any{"status": "stopped", "count": stopped})

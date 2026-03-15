@@ -23,6 +23,12 @@ func recordAction(s *store.Store, c echo.Context, action, detail, environment st
 	return id
 }
 
+// internalError logs the real error and returns a generic message to the client.
+func internalError(c echo.Context, msg string, err error) error {
+	slog.Error(msg, "error", err, "path", c.Path(), "ip", c.RealIP())
+	return c.JSON(http.StatusInternalServerError, map[string]string{"error": msg})
+}
+
 func New(cfg *config.Config, mgr *docker.Manager, s *store.Store, sec *secrets.Engine) *echo.Echo {
 	e := echo.New()
 	e.HideBanner = true

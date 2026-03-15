@@ -18,7 +18,7 @@ func setRegistryAuth(mgr *docker.Manager, sec *secrets.Engine, s *store.Store) e
 	return func(c echo.Context) error {
 		var body docker.RegistryCredentials
 		if err := c.Bind(&body); err != nil {
-			return c.JSON(http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid request body"})
 		}
 		if body.Host == "" {
 			return c.JSON(http.StatusBadRequest, map[string]string{"error": "host is required"})
@@ -40,7 +40,8 @@ func setRegistryAuth(mgr *docker.Manager, sec *secrets.Engine, s *store.Store) e
 		recordAction(s, c, "registries.set", body.Host, "")
 
 		if err := mgr.TestRegistryAuth(c.Request().Context(), body); err != nil {
-			return c.JSON(http.StatusUnauthorized, map[string]string{"error": err.Error()})
+			slog.Error("registry auth test failed", "host", body.Host, "error", err)
+			return c.JSON(http.StatusUnauthorized, map[string]string{"error": "registry authentication failed"})
 		}
 
 		creds, _ := json.Marshal(body)
@@ -81,7 +82,7 @@ func listRegistries(sec *secrets.Engine, s *store.Store) echo.HandlerFunc {
 
 		names, err := sec.List("internal-registries")
 		if err != nil {
-			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return internalError(c, "failed to list registries", err)
 		}
 
 		var hosts []string
