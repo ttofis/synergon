@@ -11,14 +11,14 @@ services:
       - ERGON_API_TOKEN=${ERGON_API_TOKEN:-}
       - ERGON_ENCRYPTION_KEY=${ERGON_ENCRYPTION_KEY:-}
       # Override resource detection if needed:
-      # - ERGON_TOTAL_CPUS=4
-      # - ERGON_TOTAL_MEM_MB=8192
+      # - ERGON_TOTAL_CPUS=8
+      # - ERGON_TOTAL_MEM_MB=16384
       # - ERGON_MAX_CONTAINERS=20
       # Pool split (defaults: all to dedicated, shared disabled):
-      # - ERGON_DEDICATED_CPUS=2
-      # - ERGON_SHARED_CPUS=2
-      # - ERGON_DEDICATED_MEM_MB=4096
-      # - ERGON_SHARED_MEM_MB=4096
+      # - ERGON_DEDICATED_CPUS=6
+      # - ERGON_SHARED_CPUS=4
+      # - ERGON_SHARED_CORES_PER_CORE=4
+      # - ERGON_MAX_MEM_PER_CONTAINER_MB=2048
       - ERGON_DB_PATH=/data/ergon.db
 
 volumes:

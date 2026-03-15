@@ -405,18 +405,14 @@ components:
           type: integer
           format: int64
           description: Total physical cores consumed (dedicated allocated + ceil(shared allocated / cores per core)).
-        dedicated_mem_mb:
+        mem_mb_allocated:
           type: integer
           format: int64
-        dedicated_mem_mb_allocated:
+          description: Total memory allocated across all containers.
+        max_mem_per_container_mb:
           type: integer
           format: int64
-        shared_mem_mb:
-          type: integer
-          format: int64
-        shared_mem_mb_allocated:
-          type: integer
-          format: int64
+          description: Per-container memory cap (0 = no limit beyond total).
         running:
           type: integer
         max_containers:

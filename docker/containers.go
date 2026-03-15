@@ -41,12 +41,6 @@ func (m *Manager) Run(ctx context.Context, req RunRequest) (*RunResponse, error)
 	if req.Pool == "shared" && m.cfg.SharedCPUs == 0 {
 		return nil, fmt.Errorf("shared pool is disabled (0 cores allocated)")
 	}
-	if req.Pool == "dedicated" && m.cfg.DedicatedMemMB == 0 {
-		return nil, fmt.Errorf("dedicated pool is disabled (0 MB allocated)")
-	}
-	if req.Pool == "shared" && m.cfg.SharedMemMB == 0 {
-		return nil, fmt.Errorf("shared pool is disabled (0 MB allocated)")
-	}
 
 	// Default to :latest if no tag is specified
 	if !strings.Contains(req.Image, ":") {
@@ -87,6 +81,21 @@ func (m *Manager) Run(ctx context.Context, req RunRequest) (*RunResponse, error)
 		return nil, fmt.Errorf("max container limit reached (%d)", m.cfg.MaxContainers)
 	}
 
+	// Memory check (unified across pools)
+	if m.cfg.MaxMemPerContainerMB > 0 && req.MemoryMB > m.cfg.MaxMemPerContainerMB {
+		m.releasePendingName(req.Name)
+		m.mu.Unlock()
+		return nil, fmt.Errorf("container memory %dMB exceeds per-container limit %dMB",
+			req.MemoryMB, m.cfg.MaxMemPerContainerMB)
+	}
+	if m.allocatedMemMB+req.MemoryMB > m.cfg.TotalMemMB {
+		m.releasePendingName(req.Name)
+		m.mu.Unlock()
+		return nil, fmt.Errorf("insufficient memory: requested %dMB, available %dMB",
+			req.MemoryMB, m.cfg.TotalMemMB-m.allocatedMemMB)
+	}
+
+	// CPU check (pool-specific + physical core constraint)
 	switch req.Pool {
 	case "dedicated":
 		if m.dedicatedCPUs+req.CPUs > m.cfg.DedicatedCPUs {
@@ -95,13 +104,6 @@ func (m *Manager) Run(ctx context.Context, req RunRequest) (*RunResponse, error)
 			return nil, fmt.Errorf("insufficient dedicated CPUs: requested %d, available %d",
 				req.CPUs, m.cfg.DedicatedCPUs-m.dedicatedCPUs)
 		}
-		if m.dedicatedMemMB+req.MemoryMB > m.cfg.DedicatedMemMB {
-			m.releasePendingName(req.Name)
-			m.mu.Unlock()
-			return nil, fmt.Errorf("insufficient dedicated memory: requested %dMB, available %dMB",
-				req.MemoryMB, m.cfg.DedicatedMemMB-m.dedicatedMemMB)
-		}
-		// Check physical core availability: dedicated + ceil(shared/perCore) <= total
 		m.dedicatedCPUs += req.CPUs
 		if needed := m.physicalCoresUsed(); needed > m.cfg.TotalCPUs {
 			m.dedicatedCPUs -= req.CPUs
@@ -110,21 +112,14 @@ func (m *Manager) Run(ctx context.Context, req RunRequest) (*RunResponse, error)
 			return nil, fmt.Errorf("insufficient physical cores: would need %d, total %d",
 				needed, m.cfg.TotalCPUs)
 		}
-		m.dedicatedMemMB += req.MemoryMB
 	case "shared":
-		if m.sharedCPUs+req.CPUs > m.cfg.SharedCPUs {
+		sharedCap := m.cfg.SharedCPUs * m.cfg.SharedCoresPerCore
+		if m.sharedCPUs+req.CPUs > sharedCap {
 			m.releasePendingName(req.Name)
 			m.mu.Unlock()
 			return nil, fmt.Errorf("insufficient shared CPUs: requested %d, available %d",
-				req.CPUs, m.cfg.SharedCPUs-m.sharedCPUs)
+				req.CPUs, sharedCap-m.sharedCPUs)
 		}
-		if m.sharedMemMB+req.MemoryMB > m.cfg.SharedMemMB {
-			m.releasePendingName(req.Name)
-			m.mu.Unlock()
-			return nil, fmt.Errorf("insufficient shared memory: requested %dMB, available %dMB",
-				req.MemoryMB, m.cfg.SharedMemMB-m.sharedMemMB)
-		}
-		// Check physical core availability
 		m.sharedCPUs += req.CPUs
 		if needed := m.physicalCoresUsed(); needed > m.cfg.TotalCPUs {
 			m.sharedCPUs -= req.CPUs
@@ -133,9 +128,9 @@ func (m *Manager) Run(ctx context.Context, req RunRequest) (*RunResponse, error)
 			return nil, fmt.Errorf("insufficient physical cores: would need %d, total %d",
 				needed, m.cfg.TotalCPUs)
 		}
-		m.sharedMemMB += req.MemoryMB
 	}
 
+	m.allocatedMemMB += req.MemoryMB
 	m.runningCount++
 	m.mu.Unlock()
 

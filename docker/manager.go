@@ -51,13 +51,12 @@ type Manager struct {
 	store   *store.Store
 	secrets *secrets.Engine
 
-	mu               sync.Mutex
-	dedicatedCPUs    int64 // allocated dedicated cores
-	dedicatedMemMB   int64 // allocated dedicated MB
-	sharedCPUs       int64 // allocated shared CPUs (logical, not physical)
-	sharedMemMB      int64 // allocated shared MB
-	runningCount     int
-	pendingNames     map[string]struct{} // names claimed before container start
+	mu             sync.Mutex
+	dedicatedCPUs  int64 // allocated dedicated cores
+	sharedCPUs     int64 // allocated shared CPUs (logical, not physical)
+	allocatedMemMB int64 // total allocated memory across all containers
+	runningCount   int
+	pendingNames   map[string]struct{} // names claimed before container start
 }
 
 func NewManager(cfg *config.Config, s *store.Store, sec *secrets.Engine) (*Manager, error) {
@@ -89,20 +88,18 @@ func (m *Manager) ResourceStatus() map[string]any {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return map[string]any{
-		"total_cpus":                 m.cfg.TotalCPUs,
-		"total_mem_mb":               m.cfg.TotalMemMB,
-		"dedicated_cpus":             m.cfg.DedicatedCPUs,
-		"dedicated_cpus_allocated":   m.dedicatedCPUs,
-		"shared_cpus":                m.cfg.SharedCPUs,
-		"shared_cpus_allocated":      m.sharedCPUs,
-		"shared_cores_per_core":      m.cfg.SharedCoresPerCore,
-		"physical_cores_used":        m.physicalCoresUsed(),
-		"dedicated_mem_mb":           m.cfg.DedicatedMemMB,
-		"dedicated_mem_mb_allocated": m.dedicatedMemMB,
-		"shared_mem_mb":              m.cfg.SharedMemMB,
-		"shared_mem_mb_allocated":    m.sharedMemMB,
-		"running":                    m.runningCount,
-		"max_containers":             m.cfg.MaxContainers,
+		"total_cpus":               m.cfg.TotalCPUs,
+		"total_mem_mb":             m.cfg.TotalMemMB,
+		"mem_mb_allocated":         m.allocatedMemMB,
+		"max_mem_per_container_mb": m.cfg.MaxMemPerContainerMB,
+		"dedicated_cpus":           m.cfg.DedicatedCPUs,
+		"dedicated_cpus_allocated": m.dedicatedCPUs,
+		"shared_cpus":              m.cfg.SharedCPUs,
+		"shared_cpus_allocated":    m.sharedCPUs,
+		"shared_cores_per_core":    m.cfg.SharedCoresPerCore,
+		"physical_cores_used":      m.physicalCoresUsed(),
+		"running":                  m.runningCount,
+		"max_containers":           m.cfg.MaxContainers,
 	}
 }
 
@@ -124,11 +121,10 @@ func (m *Manager) releaseResources(req RunRequest) {
 	switch req.Pool {
 	case "dedicated":
 		m.dedicatedCPUs -= req.CPUs
-		m.dedicatedMemMB -= req.MemoryMB
 	case "shared":
 		m.sharedCPUs -= req.CPUs
-		m.sharedMemMB -= req.MemoryMB
 	}
+	m.allocatedMemMB -= req.MemoryMB
 	m.runningCount--
 	m.releasePendingName(req.Name)
 }

@@ -40,8 +40,8 @@ func main() {
 		"mem_mb", cfg.TotalMemMB,
 		"dedicated_cpus", cfg.DedicatedCPUs,
 		"shared_cpus", cfg.SharedCPUs,
-		"dedicated_mem_mb", cfg.DedicatedMemMB,
-		"shared_mem_mb", cfg.SharedMemMB,
+		"shared_cores_per_core", cfg.SharedCoresPerCore,
+		"max_mem_per_container_mb", cfg.MaxMemPerContainerMB,
 		"max_containers", cfg.MaxContainers,
 	)
 

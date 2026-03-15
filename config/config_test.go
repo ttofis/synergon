@@ -42,8 +42,6 @@ func TestLoadFromEnv(t *testing.T) {
 	t.Setenv("ERGON_MAX_CONTAINERS", "50")
 	t.Setenv("ERGON_DEDICATED_CPUS", "4")
 	t.Setenv("ERGON_SHARED_CPUS", "4")
-	t.Setenv("ERGON_DEDICATED_MEM_MB", "8192")
-	t.Setenv("ERGON_SHARED_MEM_MB", "8192")
 
 	cfg, err := Load()
 	if err != nil {
@@ -71,12 +69,6 @@ func TestLoadFromEnv(t *testing.T) {
 	if cfg.SharedCPUs != 4 {
 		t.Errorf("expected 4 shared CPUs, got %d", cfg.SharedCPUs)
 	}
-	if cfg.DedicatedMemMB != 8192 {
-		t.Errorf("expected 8192 dedicated MB, got %d", cfg.DedicatedMemMB)
-	}
-	if cfg.SharedMemMB != 8192 {
-		t.Errorf("expected 8192 shared MB, got %d", cfg.SharedMemMB)
-	}
 }
 
 func TestLoadPoolDefaults(t *testing.T) {
@@ -95,12 +87,6 @@ func TestLoadPoolDefaults(t *testing.T) {
 	if cfg.SharedCPUs != 0 {
 		t.Errorf("expected 0 shared CPUs by default, got %d", cfg.SharedCPUs)
 	}
-	if cfg.DedicatedMemMB != 8192 {
-		t.Errorf("expected 8192 dedicated MB by default, got %d", cfg.DedicatedMemMB)
-	}
-	if cfg.SharedMemMB != 0 {
-		t.Errorf("expected 0 shared MB by default, got %d", cfg.SharedMemMB)
-	}
 }
 
 func TestLoadPoolOverlapAllowed(t *testing.T) {
@@ -109,8 +95,6 @@ func TestLoadPoolOverlapAllowed(t *testing.T) {
 	t.Setenv("ERGON_TOTAL_MEM_MB", "8192")
 	t.Setenv("ERGON_DEDICATED_CPUS", "3")
 	t.Setenv("ERGON_SHARED_CPUS", "3")
-	t.Setenv("ERGON_DEDICATED_MEM_MB", "4096")
-	t.Setenv("ERGON_SHARED_MEM_MB", "4096")
 
 	cfg, err := Load()
 	if err != nil {
@@ -133,17 +117,15 @@ func TestLoadDedicatedExceedsTotal(t *testing.T) {
 }
 
 func TestLoadSharedPhysicalExceedsTotal(t *testing.T) {
-	// SharedCPUs=20 at 4 per core = 5 physical cores, exceeds total of 4
+	// SharedCPUs=5 physical cores exceeds total of 4
 	t.Setenv("ERGON_TOTAL_CPUS", "4")
 	t.Setenv("ERGON_TOTAL_MEM_MB", "8192")
 	t.Setenv("ERGON_DEDICATED_CPUS", "0")
-	t.Setenv("ERGON_SHARED_CPUS", "20")
-	t.Setenv("ERGON_SHARED_CORES_PER_CORE", "4")
-	t.Setenv("ERGON_SHARED_MEM_MB", "8192")
+	t.Setenv("ERGON_SHARED_CPUS", "5")
 
 	_, err := Load()
 	if err == nil {
-		t.Error("expected error when shared pool needs more physical cores than total")
+		t.Error("expected error when shared physical cores exceed total")
 	}
 }
 

@@ -85,16 +85,13 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 			if cpus > 0 {
 				m.dedicatedCPUs += cpus
 			}
-			if memMB > 0 {
-				m.dedicatedMemMB += memMB
-			}
 		case "shared":
 			if cpus > 0 {
 				m.sharedCPUs += cpus
 			}
-			if memMB > 0 {
-				m.sharedMemMB += memMB
-			}
+		}
+		if memMB > 0 {
+			m.allocatedMemMB += memMB
 		}
 		m.runningCount++
 		m.mu.Unlock()

@@ -167,11 +167,10 @@ All configuration is via environment variables:
 | `ERGON_PORT` | `8080` | HTTP listen port |
 | `ERGON_TOTAL_CPUS` | *(detected)* | Override available CPU cores |
 | `ERGON_TOTAL_MEM_MB` | *(detected)* | Override available memory (MB) |
-| `ERGON_DEDICATED_CPUS` | `ERGON_TOTAL_CPUS` | Cores for dedicated pool (exclusive per container) |
-| `ERGON_SHARED_CPUS` | `0` | Cores for shared pool (overcommit allowed) |
+| `ERGON_DEDICATED_CPUS` | `ERGON_TOTAL_CPUS` | Physical cores for dedicated pool (exclusive per container) |
+| `ERGON_SHARED_CPUS` | `0` | Physical cores for shared pool (logical cap = this * cores per core) |
 | `ERGON_SHARED_CORES_PER_CORE` | `4` | How many shared CPUs fit on one physical core |
-| `ERGON_DEDICATED_MEM_MB` | `ERGON_TOTAL_MEM_MB` | MB for dedicated pool |
-| `ERGON_SHARED_MEM_MB` | `0` | MB for shared pool |
+| `ERGON_MAX_MEM_PER_CONTAINER_MB` | `0` (unlimited) | Per-container memory cap (MB) |
 | `ERGON_MAX_CONTAINERS` | `0` (unlimited) | Max concurrent containers |
 | `ERGON_LOG_OUTPUT_MAX_LINES` | `500` | Max lines captured per stream (stdout/stderr) |
 | `ERGON_LOG_OUTPUT_MAX_BYTES` | `512000` | Max bytes captured per stream (stdout/stderr) |
@@ -212,17 +211,17 @@ Store this key securely. If you lose it, existing secrets cannot be decrypted.
 
 Resources are split between two pools: **dedicated** and **shared**. Both pools draw from the same physical cores, and `dedicated + shared` may exceed `total_cpus`.
 
-- **Dedicated pool**: CPUs and memory are exclusively reserved per container. A container requesting 2 CPUs gets 2 physical cores that no other container can use.
-- **Shared pool**: Multiple shared CPUs are packed onto a single physical core. `ERGON_SHARED_CORES_PER_CORE` controls how many shared CPUs fit on one physical core (default: 4). Memory is strictly accounted for.
+- **Dedicated pool**: CPUs are exclusively reserved per container. A container requesting 2 CPUs gets 2 physical cores that no other container can use.
+- **Shared pool**: Multiple shared CPUs are packed onto a single physical core. `ERGON_SHARED_CORES_PER_CORE` controls how many shared CPUs fit on one physical core (default: 4).
+- **Memory**: Tracked as a single pool against `ERGON_TOTAL_MEM_MB`. Optionally cap per-container memory with `ERGON_MAX_MEM_PER_CONTAINER_MB`.
 
-The physical constraint is: `dedicated_allocated + ceil(shared_allocated / cores_per_core) <= total_cpus`. If a dedicated core is in use, it cannot be used for shared tasks, and vice versa.
+The physical core constraint is: `dedicated_allocated + ceil(shared_allocated / cores_per_core) <= total_cpus`. If a dedicated core is in use, it cannot be used for shared tasks, and vice versa. `dedicated + shared` may exceed `total_cpus`.
 
-By default, all resources go to dedicated and the shared pool is disabled. Set one pool's values to `0` to disable it entirely. Both pools cannot be `0`.
+By default, all resources go to dedicated and the shared pool is disabled. Set one pool's values to `0` to disable it entirely. Both CPU pools cannot be `0`.
 
 Example — overlapping pools on an 8-core, 16GB machine:
 ```
 ERGON_DEDICATED_CPUS=6  ERGON_SHARED_CPUS=24  ERGON_SHARED_CORES_PER_CORE=4
-ERGON_DEDICATED_MEM_MB=8192  ERGON_SHARED_MEM_MB=8192
 ```
 Here 24 shared CPUs at 4-per-core need 6 physical cores. You can use all 6 dedicated (if no shared) or all 24 shared (using 6 physical cores, if no dedicated), or a mix that fits within 8 physical cores.
 

@@ -13,7 +13,6 @@ import (
 // GET /status
 func status(mgr *docker.Manager, s *store.Store) echo.HandlerFunc {
 	return func(c echo.Context) error {
-		recordAction(s, c, "status", "", "")
 		return c.JSON(http.StatusOK, mgr.ResourceStatus())
 	}
 }
@@ -22,8 +21,6 @@ func status(mgr *docker.Manager, s *store.Store) echo.HandlerFunc {
 func logs(s *store.Store) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		env := c.QueryParam("environment")
-		recordAction(s, c, "logs", "", env)
-
 		limit := 50
 		if v := c.QueryParam("limit"); v != "" {
 			if n, err := strconv.Atoi(v); err == nil && n > 0 {
