@@ -38,6 +38,11 @@ func main() {
 	}
 	defer mgr.Close()
 
+	// Prune logs older than 7 days, check every hour
+	pruneCtx, pruneCancel := context.WithCancel(context.Background())
+	defer pruneCancel()
+	s.StartPruneLoop(pruneCtx, 1*time.Hour, 7*24*time.Hour)
+
 	e := api.New(cfg, mgr, s)
 
 	// Start server in goroutine

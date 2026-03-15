@@ -77,12 +77,21 @@ func NewManager(cfg *config.Config, s *store.Store) (*Manager, error) {
 }
 
 // Run creates and starts a container, respecting resource limits.
+// The image must have been previously pulled via PullImage.
 func (m *Manager) Run(ctx context.Context, req RunRequest) (*RunResponse, error) {
 	if req.MemoryMB <= 0 {
 		return nil, fmt.Errorf("memory_mb is required and must be > 0")
 	}
 	if req.CPUs <= 0 {
 		return nil, fmt.Errorf("cpus is required and must be > 0")
+	}
+
+	allowed, err := m.store.IsImageAllowed(req.Image)
+	if err != nil {
+		return nil, fmt.Errorf("checking image allowlist: %w", err)
+	}
+	if !allowed {
+		return nil, fmt.Errorf("image %q has not been pulled through the API — pull it first", req.Image)
 	}
 
 	m.mu.Lock()
@@ -240,16 +249,52 @@ func (m *Manager) ListRunning(ctx context.Context) ([]ContainerInfo, error) {
 	return out, nil
 }
 
-// PullImage pulls the latest version of an image.
-func (m *Manager) PullImage(ctx context.Context, imageName string) error {
+// PullImage pulls the latest version of an image and records it.
+// Only the 7 most recent pulls per image are kept.
+func (m *Manager) PullImage(ctx context.Context, imageName string) (string, error) {
 	reader, err := m.cli.ImagePull(ctx, imageName, image.PullOptions{})
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer reader.Close()
 	// Drain the pull output to completion
-	_, err = io.Copy(io.Discard, reader)
-	return err
+	if _, err = io.Copy(io.Discard, reader); err != nil {
+		return "", err
+	}
+
+	// Get the digest of what we just pulled
+	inspect, err := m.cli.ImageInspect(ctx, imageName)
+	if err != nil {
+		return "", fmt.Errorf("inspecting pulled image: %w", err)
+	}
+	digest := inspect.ID
+
+	if err := m.store.RecordImagePull(imageName, digest, 7); err != nil {
+		return "", fmt.Errorf("recording pull: %w", err)
+	}
+
+	return digest, nil
+}
+
+// RevertImage re-tags the previous version of an image as current.
+// "Previous" means the second-most-recent pull recorded for this image.
+func (m *Manager) RevertImage(ctx context.Context, imageName string) (string, error) {
+	prevDigest, err := m.store.PreviousPullDigest(imageName)
+	if err != nil {
+		return "", err
+	}
+
+	// Tag the old digest back as the image name
+	if err := m.cli.ImageTag(ctx, prevDigest, imageName); err != nil {
+		return "", fmt.Errorf("tagging image: %w", err)
+	}
+
+	// Record this revert as a new pull entry so the history stays consistent
+	if err := m.store.RecordImagePull(imageName, prevDigest, 7); err != nil {
+		return "", fmt.Errorf("recording revert: %w", err)
+	}
+
+	return prevDigest, nil
 }
 
 // ListImageTags returns locally available tags for a given image name.

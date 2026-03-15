@@ -28,6 +28,7 @@ func New(cfg *config.Config, mgr *docker.Manager, s *store.Store) *echo.Echo {
 
 	// Image operations
 	api.POST("/images/pull", pullImage(mgr))
+	api.POST("/images/revert", revertImage(mgr))
 	api.GET("/images/tags", listImageTags(mgr))
 
 	// Status
@@ -91,10 +92,28 @@ func pullImage(mgr *docker.Manager) echo.HandlerFunc {
 		if err := c.Bind(&body); err != nil || body.Image == "" {
 			return c.JSON(http.StatusBadRequest, map[string]string{"error": "image is required"})
 		}
-		if err := mgr.PullImage(c.Request().Context(), body.Image); err != nil {
+		digest, err := mgr.PullImage(c.Request().Context(), body.Image)
+		if err != nil {
 			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		}
-		return c.JSON(http.StatusOK, map[string]string{"status": "pulled", "image": body.Image})
+		return c.JSON(http.StatusOK, map[string]string{"status": "pulled", "image": body.Image, "digest": digest})
+	}
+}
+
+// POST /images/revert  { "image": "alpine:latest" }
+func revertImage(mgr *docker.Manager) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		var body struct {
+			Image string `json:"image"`
+		}
+		if err := c.Bind(&body); err != nil || body.Image == "" {
+			return c.JSON(http.StatusBadRequest, map[string]string{"error": "image is required"})
+		}
+		digest, err := mgr.RevertImage(c.Request().Context(), body.Image)
+		if err != nil {
+			return c.JSON(http.StatusConflict, map[string]string{"error": err.Error()})
+		}
+		return c.JSON(http.StatusOK, map[string]string{"status": "reverted", "image": body.Image, "digest": digest})
 	}
 }
 
