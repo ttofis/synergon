@@ -14,6 +14,23 @@ func testServer(t *testing.T, handler http.HandlerFunc) *Client {
 	return &Client{Host: srv.URL, Token: "testtoken", HTTP: srv.Client()}
 }
 
+func TestClient_Healthz(t *testing.T) {
+	cl := testServer(t, func(w http.ResponseWriter, r *http.Request) {
+		assertRequest(t, r, "GET", "/healthz")
+		json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
+	})
+
+	data, err := cl.Healthz()
+	if err != nil {
+		t.Fatalf("Healthz: %v", err)
+	}
+	var result map[string]string
+	json.Unmarshal(data, &result)
+	if result["status"] != "ok" {
+		t.Errorf("got status=%q, want ok", result["status"])
+	}
+}
+
 func TestClient_Status(t *testing.T) {
 	cl := testServer(t, func(w http.ResponseWriter, r *http.Request) {
 		assertRequest(t, r, "GET", "/status")

@@ -5,7 +5,7 @@ import (
 	"embed"
 	"os"
 
-	_ "github.com/mattn/go-sqlite3"
+	_ "modernc.org/sqlite"
 	"github.com/pressly/goose/v3"
 )
 
@@ -26,7 +26,7 @@ func New(path string) (*Store, error) {
 		f.Close()
 	}
 
-	db, err := sql.Open("sqlite3", path+"?_journal_mode=WAL")
+	db, err := sql.Open("sqlite", path+"?_journal_mode=WAL")
 	if err != nil {
 		return nil, err
 	}
@@ -37,7 +37,7 @@ func New(path string) (*Store, error) {
 
 	goose.SetBaseFS(migrations)
 	goose.SetLogger(goose.NopLogger())
-	if err := goose.SetDialect("sqlite3"); err != nil {
+	if err := goose.SetDialect("sqlite"); err != nil {
 		return nil, err
 	}
 	if err := goose.Up(db, "migrations"); err != nil {

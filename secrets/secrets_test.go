@@ -6,7 +6,7 @@ import (
 	"os"
 	"testing"
 
-	_ "github.com/mattn/go-sqlite3"
+	_ "modernc.org/sqlite"
 	"github.com/pressly/goose/v3"
 )
 
@@ -19,7 +19,7 @@ func testEngine(t *testing.T) *Engine {
 	f.Close()
 	t.Cleanup(func() { os.Remove(f.Name()) })
 
-	db, err := sql.Open("sqlite3", f.Name()+"?_journal_mode=WAL")
+	db, err := sql.Open("sqlite", f.Name()+"?_journal_mode=WAL")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +27,7 @@ func testEngine(t *testing.T) *Engine {
 
 	goose.SetBaseFS(os.DirFS("../store/migrations"))
 	goose.SetLogger(goose.NopLogger())
-	if err := goose.SetDialect("sqlite3"); err != nil {
+	if err := goose.SetDialect("sqlite"); err != nil {
 		t.Fatal(err)
 	}
 	if err := goose.Up(db, "."); err != nil {

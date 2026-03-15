@@ -10,8 +10,15 @@ import (
 	"ergon/store"
 )
 
+// GET /healthz (unauthenticated)
+func healthz() echo.HandlerFunc {
+	return func(c echo.Context) error {
+		return c.JSON(http.StatusOK, map[string]string{"status": "ok"})
+	}
+}
+
 // GET /status
-func status(mgr *docker.Manager, s *store.Store) echo.HandlerFunc {
+func status(mgr *docker.Manager) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		return c.JSON(http.StatusOK, mgr.ResourceStatus())
 	}

@@ -11,7 +11,7 @@ func main() {
 	app := &cli.App{
 		Name:    "ergon",
 		Usage:   "CLI for the Ergon container orchestrator API",
-		Version: "1.1.0",
+		Version: "1.2.0",
 		Flags: []cli.Flag{
 			&cli.StringFlag{
 				Name:    "host",
@@ -28,6 +28,7 @@ func main() {
 		},
 		Commands: []*cli.Command{
 			authCommand(),
+			healthzCommand(),
 			statusCommand(),
 			containersCommand(),
 			imagesCommand(),

@@ -12,7 +12,7 @@ IMAGE     := ergon
 
 ## build: Build the server binary
 build:
-	CGO_ENABLED=1 go build -o $(BINARY) .
+	CGO_ENABLED=0 go build -o $(BINARY) .
 
 ## run: Build and run the server locally
 run: build

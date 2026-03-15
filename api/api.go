@@ -46,6 +46,9 @@ func New(cfg *config.Config, mgr *docker.Manager, s *store.Store, sec *secrets.E
 	e.Use(authBlockMiddleware(tracker))
 
 	// Auth: bearer token
+	// Unauthenticated health check
+	e.GET("/healthz", healthz())
+
 	api := e.Group("", tokenAuth(cfg.APIToken, tracker))
 
 	// Container operations
@@ -82,7 +85,7 @@ func New(cfg *config.Config, mgr *docker.Manager, s *store.Store, sec *secrets.E
 	api.GET("/environments/:name/secrets", listEnvVars(sec, s))
 
 	// Status
-	api.GET("/status", status(mgr, s))
+	api.GET("/status", status(mgr))
 
 	// Logs
 	api.GET("/logs", logs(s))

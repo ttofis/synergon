@@ -111,6 +111,12 @@ func query(path string, params ...string) string {
 	return path + "?" + q.Encode()
 }
 
+// --- Health ---
+
+func (cl *Client) Healthz() ([]byte, error) {
+	return cl.do("GET", "/healthz", nil)
+}
+
 // --- Status ---
 
 func (cl *Client) Status() ([]byte, error) {

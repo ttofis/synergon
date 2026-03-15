@@ -489,6 +489,26 @@ components:
 
 paths:
   # ---------------------------------------------------------------------------
+  # Health
+  # ---------------------------------------------------------------------------
+  /healthz:
+    get:
+      tags: [Health]
+      summary: Unauthenticated health check
+      security: []
+      responses:
+        "200":
+          description: Server is healthy.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+
+  # ---------------------------------------------------------------------------
   # Containers
   # ---------------------------------------------------------------------------
   /containers/run:

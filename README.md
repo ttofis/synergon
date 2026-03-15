@@ -17,7 +17,14 @@ ERGON_API_TOKEN=mysecrettoken docker compose up -d
 
 ## API
 
-All endpoints require `Authorization: Bearer <token>`.
+All endpoints require `Authorization: Bearer <token>` unless noted otherwise.
+
+### Health Check (unauthenticated)
+
+```bash
+# Simple liveness probe — no auth required
+curl http://localhost:8080/healthz
+```
 
 ### Containers
 
@@ -251,6 +258,9 @@ You can also use environment variables (`ERGON_HOST`, `ERGON_API_TOKEN`) or flag
 ### Usage
 
 ```bash
+# Health check (no auth needed)
+ergon healthz
+
 # Server status
 ergon status
 
