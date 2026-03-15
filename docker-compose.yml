@@ -8,18 +8,18 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       - launcher-data:/data
     environment:
-      - API_TOKEN=${API_TOKEN:-}
-      - ENCRYPTION_KEY=${ENCRYPTION_KEY:-}
+      - LAUNCHER_API_TOKEN=${LAUNCHER_API_TOKEN:-}
+      - LAUNCHER_ENCRYPTION_KEY=${LAUNCHER_ENCRYPTION_KEY:-}
       # Override resource detection if needed:
-      # - TOTAL_CPUS=4
-      # - TOTAL_MEM_MB=8192
-      # - MAX_CONTAINERS=20
+      # - LAUNCHER_TOTAL_CPUS=4
+      # - LAUNCHER_TOTAL_MEM_MB=8192
+      # - LAUNCHER_MAX_CONTAINERS=20
       # Pool split (defaults: all to dedicated, shared disabled):
-      # - DEDICATED_CPUS=2
-      # - SHARED_CPUS=2
-      # - DEDICATED_MEM_MB=4096
-      # - SHARED_MEM_MB=4096
-      - DB_PATH=/data/launcher.db
+      # - LAUNCHER_DEDICATED_CPUS=2
+      # - LAUNCHER_SHARED_CPUS=2
+      # - LAUNCHER_DEDICATED_MEM_MB=4096
+      # - LAUNCHER_SHARED_MEM_MB=4096
+      - LAUNCHER_DB_PATH=/data/launcher.db
 
 volumes:
   launcher-data:

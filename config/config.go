@@ -40,9 +40,9 @@ type Config struct {
 
 func Load() (*Config, error) {
 	cfg := &Config{
-		Port:     envOrDefault("PORT", "8080"),
-		APIToken: os.Getenv("API_TOKEN"),
-		DBPath:   envOrDefault("DB_PATH", "/data/launcher.db"),
+		Port:     envOrDefault("LAUNCHER_PORT", "8080"),
+		APIToken: os.Getenv("LAUNCHER_API_TOKEN"),
+		DBPath:   envOrDefault("LAUNCHER_DB_PATH", "/data/launcher.db"),
 	}
 
 	// Generate a random token if none provided and print it
@@ -52,14 +52,14 @@ func Load() (*Config, error) {
 			return nil, fmt.Errorf("generating token: %w", err)
 		}
 		cfg.APIToken = token
-		slog.Warn("no API_TOKEN set, generated token", "token", token)
+		slog.Warn("no LAUNCHER_API_TOKEN set, generated token", "token", token)
 	}
 
 	// Detect or override CPU count
-	if v := os.Getenv("TOTAL_CPUS"); v != "" {
+	if v := os.Getenv("LAUNCHER_TOTAL_CPUS"); v != "" {
 		n, err := strconv.ParseInt(v, 10, 64)
 		if err != nil {
-			return nil, fmt.Errorf("invalid TOTAL_CPUS: %w", err)
+			return nil, fmt.Errorf("invalid LAUNCHER_TOTAL_CPUS: %w", err)
 		}
 		cfg.TotalCPUs = n
 	} else {
@@ -67,10 +67,10 @@ func Load() (*Config, error) {
 	}
 
 	// Detect or override memory
-	if v := os.Getenv("TOTAL_MEM_MB"); v != "" {
+	if v := os.Getenv("LAUNCHER_TOTAL_MEM_MB"); v != "" {
 		n, err := strconv.ParseInt(v, 10, 64)
 		if err != nil {
-			return nil, fmt.Errorf("invalid TOTAL_MEM_MB: %w", err)
+			return nil, fmt.Errorf("invalid LAUNCHER_TOTAL_MEM_MB: %w", err)
 		}
 		cfg.TotalMemMB = n
 	} else {
@@ -88,55 +88,55 @@ func Load() (*Config, error) {
 	cfg.DedicatedMemMB = cfg.TotalMemMB
 	cfg.SharedMemMB = 0
 
-	if v := os.Getenv("DEDICATED_CPUS"); v != "" {
+	if v := os.Getenv("LAUNCHER_DEDICATED_CPUS"); v != "" {
 		n, err := strconv.ParseInt(v, 10, 64)
 		if err != nil || n < 0 {
-			return nil, fmt.Errorf("invalid DEDICATED_CPUS: must be a non-negative integer")
+			return nil, fmt.Errorf("invalid LAUNCHER_DEDICATED_CPUS: must be a non-negative integer")
 		}
 		cfg.DedicatedCPUs = n
 	}
-	if v := os.Getenv("SHARED_CPUS"); v != "" {
+	if v := os.Getenv("LAUNCHER_SHARED_CPUS"); v != "" {
 		n, err := strconv.ParseInt(v, 10, 64)
 		if err != nil || n < 0 {
-			return nil, fmt.Errorf("invalid SHARED_CPUS: must be a non-negative integer")
+			return nil, fmt.Errorf("invalid LAUNCHER_SHARED_CPUS: must be a non-negative integer")
 		}
 		cfg.SharedCPUs = n
 	}
-	if v := os.Getenv("DEDICATED_MEM_MB"); v != "" {
+	if v := os.Getenv("LAUNCHER_DEDICATED_MEM_MB"); v != "" {
 		n, err := strconv.ParseInt(v, 10, 64)
 		if err != nil || n < 0 {
-			return nil, fmt.Errorf("invalid DEDICATED_MEM_MB: must be a non-negative integer")
+			return nil, fmt.Errorf("invalid LAUNCHER_DEDICATED_MEM_MB: must be a non-negative integer")
 		}
 		cfg.DedicatedMemMB = n
 	}
-	if v := os.Getenv("SHARED_MEM_MB"); v != "" {
+	if v := os.Getenv("LAUNCHER_SHARED_MEM_MB"); v != "" {
 		n, err := strconv.ParseInt(v, 10, 64)
 		if err != nil || n < 0 {
-			return nil, fmt.Errorf("invalid SHARED_MEM_MB: must be a non-negative integer")
+			return nil, fmt.Errorf("invalid LAUNCHER_SHARED_MEM_MB: must be a non-negative integer")
 		}
 		cfg.SharedMemMB = n
 	}
 
 	if cfg.DedicatedCPUs+cfg.SharedCPUs > cfg.TotalCPUs {
-		return nil, fmt.Errorf("DEDICATED_CPUS (%d) + SHARED_CPUS (%d) exceeds TOTAL_CPUS (%d)",
+		return nil, fmt.Errorf("LAUNCHER_DEDICATED_CPUS (%d) + LAUNCHER_SHARED_CPUS (%d) exceeds LAUNCHER_TOTAL_CPUS (%d)",
 			cfg.DedicatedCPUs, cfg.SharedCPUs, cfg.TotalCPUs)
 	}
 	if cfg.DedicatedMemMB+cfg.SharedMemMB > cfg.TotalMemMB {
-		return nil, fmt.Errorf("DEDICATED_MEM_MB (%d) + SHARED_MEM_MB (%d) exceeds TOTAL_MEM_MB (%d)",
+		return nil, fmt.Errorf("LAUNCHER_DEDICATED_MEM_MB (%d) + LAUNCHER_SHARED_MEM_MB (%d) exceeds LAUNCHER_TOTAL_MEM_MB (%d)",
 			cfg.DedicatedMemMB, cfg.SharedMemMB, cfg.TotalMemMB)
 	}
 	if cfg.DedicatedCPUs == 0 && cfg.SharedCPUs == 0 {
-		return nil, fmt.Errorf("both DEDICATED_CPUS and SHARED_CPUS are 0 — at least one pool must have cores")
+		return nil, fmt.Errorf("both LAUNCHER_DEDICATED_CPUS and LAUNCHER_SHARED_CPUS are 0 — at least one pool must have cores")
 	}
 	if cfg.DedicatedMemMB == 0 && cfg.SharedMemMB == 0 {
-		return nil, fmt.Errorf("both DEDICATED_MEM_MB and SHARED_MEM_MB are 0 — at least one pool must have memory")
+		return nil, fmt.Errorf("both LAUNCHER_DEDICATED_MEM_MB and LAUNCHER_SHARED_MEM_MB are 0 — at least one pool must have memory")
 	}
 
 	// Max containers
-	if v := os.Getenv("MAX_CONTAINERS"); v != "" {
+	if v := os.Getenv("LAUNCHER_MAX_CONTAINERS"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil {
-			return nil, fmt.Errorf("invalid MAX_CONTAINERS: %w", err)
+			return nil, fmt.Errorf("invalid LAUNCHER_MAX_CONTAINERS: %w", err)
 		}
 		cfg.MaxContainers = n
 	}
@@ -144,26 +144,26 @@ func Load() (*Config, error) {
 	// Container output capture limits
 	cfg.LogOutputMaxLines = 500
 	cfg.LogOutputMaxBytes = 512000 // 0.5 MB
-	if v := os.Getenv("LOG_OUTPUT_MAX_LINES"); v != "" {
+	if v := os.Getenv("LAUNCHER_LOG_OUTPUT_MAX_LINES"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n <= 0 {
-			return nil, fmt.Errorf("invalid LOG_OUTPUT_MAX_LINES: must be a positive integer")
+			return nil, fmt.Errorf("invalid LAUNCHER_LOG_OUTPUT_MAX_LINES: must be a positive integer")
 		}
 		cfg.LogOutputMaxLines = n
 	}
-	if v := os.Getenv("LOG_OUTPUT_MAX_BYTES"); v != "" {
+	if v := os.Getenv("LAUNCHER_LOG_OUTPUT_MAX_BYTES"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n <= 0 {
-			return nil, fmt.Errorf("invalid LOG_OUTPUT_MAX_BYTES: must be a positive integer")
+			return nil, fmt.Errorf("invalid LAUNCHER_LOG_OUTPUT_MAX_BYTES: must be a positive integer")
 		}
 		cfg.LogOutputMaxBytes = n
 	}
 
 	// Encryption key for secrets engine (hex-encoded, 64 chars = 32 bytes)
-	if v := os.Getenv("ENCRYPTION_KEY"); v != "" {
+	if v := os.Getenv("LAUNCHER_ENCRYPTION_KEY"); v != "" {
 		key, err := hex.DecodeString(v)
 		if err != nil || len(key) != 32 {
-			return nil, fmt.Errorf("ENCRYPTION_KEY must be 64 hex characters (32 bytes)")
+			return nil, fmt.Errorf("LAUNCHER_ENCRYPTION_KEY must be 64 hex characters (32 bytes)")
 		}
 		cfg.EncryptionKey = key
 	} else {
@@ -172,7 +172,7 @@ func Load() (*Config, error) {
 			return nil, fmt.Errorf("generating encryption key: %w", err)
 		}
 		cfg.EncryptionKey = key
-		slog.Warn("no ENCRYPTION_KEY set, generated ephemeral key — stored secrets will not survive restart")
+		slog.Warn("no LAUNCHER_ENCRYPTION_KEY set, generated ephemeral key — stored secrets will not survive restart")
 	}
 
 	return cfg, nil

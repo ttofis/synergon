@@ -12,7 +12,7 @@ docker compose up -d
 docker compose logs launcher | grep "generated token"
 
 # Or set your own token
-API_TOKEN=mysecrettoken docker compose up -d
+LAUNCHER_API_TOKEN=mysecrettoken docker compose up -d
 ```
 
 ## API
@@ -163,25 +163,25 @@ All configuration is via environment variables:
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `API_TOKEN` | *(auto-generated)* | Bearer token for API auth |
-| `PORT` | `8080` | HTTP listen port |
-| `TOTAL_CPUS` | *(detected)* | Override available CPU cores |
-| `TOTAL_MEM_MB` | *(detected)* | Override available memory (MB) |
-| `DEDICATED_CPUS` | `TOTAL_CPUS` | Cores for dedicated pool (exclusive per container) |
-| `SHARED_CPUS` | `0` | Cores for shared pool (overcommit allowed) |
-| `DEDICATED_MEM_MB` | `TOTAL_MEM_MB` | MB for dedicated pool |
-| `SHARED_MEM_MB` | `0` | MB for shared pool |
-| `MAX_CONTAINERS` | `0` (unlimited) | Max concurrent containers |
-| `LOG_OUTPUT_MAX_LINES` | `500` | Max lines captured per stream (stdout/stderr) |
-| `LOG_OUTPUT_MAX_BYTES` | `512000` | Max bytes captured per stream (stdout/stderr) |
-| `ENCRYPTION_KEY` | *(ephemeral)* | Hex-encoded 32-byte key for secret encryption (see below) |
-| `DB_PATH` | `/data/launcher.db` | SQLite database path |
+| `LAUNCHER_API_TOKEN` | *(auto-generated)* | Bearer token for API auth |
+| `LAUNCHER_PORT` | `8080` | HTTP listen port |
+| `LAUNCHER_TOTAL_CPUS` | *(detected)* | Override available CPU cores |
+| `LAUNCHER_TOTAL_MEM_MB` | *(detected)* | Override available memory (MB) |
+| `LAUNCHER_DEDICATED_CPUS` | `LAUNCHER_TOTAL_CPUS` | Cores for dedicated pool (exclusive per container) |
+| `LAUNCHER_SHARED_CPUS` | `0` | Cores for shared pool (overcommit allowed) |
+| `LAUNCHER_DEDICATED_MEM_MB` | `LAUNCHER_TOTAL_MEM_MB` | MB for dedicated pool |
+| `LAUNCHER_SHARED_MEM_MB` | `0` | MB for shared pool |
+| `LAUNCHER_MAX_CONTAINERS` | `0` (unlimited) | Max concurrent containers |
+| `LAUNCHER_LOG_OUTPUT_MAX_LINES` | `500` | Max lines captured per stream (stdout/stderr) |
+| `LAUNCHER_LOG_OUTPUT_MAX_BYTES` | `512000` | Max bytes captured per stream (stdout/stderr) |
+| `LAUNCHER_ENCRYPTION_KEY` | *(ephemeral)* | Hex-encoded 32-byte key for secret encryption (see below) |
+| `LAUNCHER_DB_PATH` | `/data/launcher.db` | SQLite database path |
 
 ### Encryption Key
 
-Launcher encrypts all secrets (stored via `launcher secrets set`) at rest using AES-256-GCM. This requires a 32-byte key provided as 64 hex characters via the `ENCRYPTION_KEY` environment variable.
+Launcher encrypts all secrets (stored via `launcher secrets set`) at rest using AES-256-GCM. This requires a 32-byte key provided as 64 hex characters via the `LAUNCHER_ENCRYPTION_KEY` environment variable.
 
-**If you do not set `ENCRYPTION_KEY`, Launcher generates a random ephemeral key on every start. This means all stored secrets become unreadable after a restart.** You must set a persistent key for any non-throwaway deployment.
+**If you do not set `LAUNCHER_ENCRYPTION_KEY`, Launcher generates a random ephemeral key on every start. This means all stored secrets become unreadable after a restart.** You must set a persistent key for any non-throwaway deployment.
 
 Generate a key:
 
@@ -197,10 +197,10 @@ Then set it:
 
 ```bash
 # In .env or docker-compose.yml environment section
-ENCRYPTION_KEY=your64hexchars
+LAUNCHER_ENCRYPTION_KEY=your64hexchars
 
 # Or inline
-ENCRYPTION_KEY=$(openssl rand -hex 32) docker compose up -d
+LAUNCHER_ENCRYPTION_KEY=$(openssl rand -hex 32) docker compose up -d
 ```
 
 Store this key securely. If you lose it, existing secrets cannot be decrypted.
@@ -216,8 +216,8 @@ By default, all resources go to dedicated and the shared pool is disabled. Set o
 
 Example — 50/50 split on an 8-core, 16GB machine:
 ```
-DEDICATED_CPUS=4  SHARED_CPUS=4
-DEDICATED_MEM_MB=8192  SHARED_MEM_MB=8192
+LAUNCHER_DEDICATED_CPUS=4  LAUNCHER_SHARED_CPUS=4
+LAUNCHER_DEDICATED_MEM_MB=8192  LAUNCHER_SHARED_MEM_MB=8192
 ```
 
 When launching a container, specify `"pool": "shared"` in the request body to use the shared pool. Default is `"dedicated"`.
@@ -241,7 +241,7 @@ launcher auth set --host http://localhost:8080 --token $TOKEN
 launcher auth show
 ```
 
-You can also use environment variables (`LAUNCHER_HOST`, `LAUNCHER_TOKEN`) or flags (`--host`, `--token`) per-command.
+You can also use environment variables (`LAUNCHER_HOST`, `LAUNCHER_API_TOKEN`) or flags (`--host`, `--token`) per-command.
 
 ### Usage
 
@@ -318,5 +318,5 @@ go test ./...
 go build -o launcher .
 
 # Run locally (requires Docker)
-DB_PATH=./launcher.db ./launcher
+LAUNCHER_DB_PATH=./launcher.db ./launcher
 ```

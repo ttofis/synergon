@@ -23,7 +23,7 @@ func main() {
 				Name:    "token",
 				Aliases: []string{"t"},
 				Usage:   "API token (overrides stored config)",
-				EnvVars: []string{"LAUNCHER_TOKEN"},
+				EnvVars: []string{"LAUNCHER_API_TOKEN"},
 			},
 		},
 		Commands: []*cli.Command{
