@@ -34,6 +34,8 @@ func New(cfg *config.Config, mgr *docker.Manager, s *store.Store) *echo.Echo {
 	// Container operations
 	api.POST("/containers/run", runContainer(mgr, s))
 	api.GET("/containers", listContainers(mgr, s))
+	api.DELETE("/containers/:id", deleteContainer(mgr, s))
+	api.DELETE("/containers", deleteAllContainers(mgr, s))
 
 	// Image operations
 	api.POST("/images/pull", pullImage(mgr, s))
@@ -154,6 +156,32 @@ func listImageTags(mgr *docker.Manager, s *store.Store) echo.HandlerFunc {
 			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		}
 		return c.JSON(http.StatusOK, map[string]any{"image": img, "tags": tags})
+	}
+}
+
+// DELETE /containers/:id
+func deleteContainer(mgr *docker.Manager, s *store.Store) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		id := c.Param("id")
+		recordAction(s, c, "containers.delete", id)
+
+		if err := mgr.Delete(c.Request().Context(), id); err != nil {
+			return c.JSON(http.StatusConflict, map[string]string{"error": err.Error()})
+		}
+		return c.JSON(http.StatusOK, map[string]string{"status": "stopped", "container_id": id})
+	}
+}
+
+// DELETE /containers
+func deleteAllContainers(mgr *docker.Manager, s *store.Store) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		recordAction(s, c, "containers.delete_all", "")
+
+		stopped, err := mgr.DeleteAll(c.Request().Context())
+		if err != nil {
+			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		}
+		return c.JSON(http.StatusOK, map[string]any{"status": "stopped", "count": stopped})
 	}
 }
 

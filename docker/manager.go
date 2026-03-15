@@ -419,6 +419,52 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 	return nil
 }
 
+// Delete stops and removes a single launcher-managed container by ID.
+func (m *Manager) Delete(ctx context.Context, id string) error {
+	// Verify the container is managed by us
+	inspect, err := m.cli.ContainerInspect(ctx, id)
+	if err != nil {
+		return fmt.Errorf("container not found: %w", err)
+	}
+	if inspect.Config.Labels["managed-by"] != "launcher" {
+		return fmt.Errorf("container %s is not managed by launcher", id[:12])
+	}
+
+	// Stop triggers removal (AutoRemove=true) and watchContainer handles resource release
+	timeout := 10
+	stopOpts := container.StopOptions{Timeout: &timeout}
+	if err := m.cli.ContainerStop(ctx, id, stopOpts); err != nil {
+		return fmt.Errorf("stopping container: %w", err)
+	}
+
+	return nil
+}
+
+// DeleteAll stops and removes all launcher-managed containers.
+func (m *Manager) DeleteAll(ctx context.Context) (int, error) {
+	f := filters.NewArgs()
+	f.Add("label", "managed-by=launcher")
+	f.Add("status", "running")
+
+	containers, err := m.cli.ContainerList(ctx, container.ListOptions{Filters: f})
+	if err != nil {
+		return 0, fmt.Errorf("listing containers: %w", err)
+	}
+
+	var stopped int
+	for _, c := range containers {
+		timeout := 10
+		stopOpts := container.StopOptions{Timeout: &timeout}
+		if err := m.cli.ContainerStop(ctx, c.ID, stopOpts); err != nil {
+			slog.Error("failed to stop container", "container", c.ID[:12], "error", err)
+			continue
+		}
+		stopped++
+	}
+
+	return stopped, nil
+}
+
 func (m *Manager) Close() error {
 	return m.cli.Close()
 }
