@@ -1,0 +1,233 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+
+	"github.com/urfave/cli/v2"
+)
+
+type Client struct {
+	Host  string
+	Token string
+	HTTP  *http.Client
+}
+
+func clientFromCtx(c *cli.Context) *Client {
+	cfg := loadConfig()
+	host := c.String("host")
+	if host == "" {
+		host = cfg.Host
+	}
+	token := c.String("token")
+	if token == "" {
+		token = cfg.Token
+	}
+	host = strings.TrimRight(host, "/")
+	return &Client{Host: host, Token: token, HTTP: &http.Client{}}
+}
+
+func (cl *Client) do(method, path string, body any) ([]byte, error) {
+	var bodyReader io.Reader
+	if body != nil {
+		data, err := json.Marshal(body)
+		if err != nil {
+			return nil, err
+		}
+		bodyReader = bytes.NewReader(data)
+	}
+
+	u := cl.Host + path
+	req, err := http.NewRequest(method, u, bodyReader)
+	if err != nil {
+		return nil, err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if cl.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+cl.Token)
+	}
+
+	resp, err := cl.HTTP.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+
+	if resp.StatusCode >= 400 {
+		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, string(data))
+	}
+	return data, nil
+}
+
+func printJSON(data []byte) {
+	var v any
+	if err := json.Unmarshal(data, &v); err != nil {
+		fmt.Println(string(data))
+		return
+	}
+	out, _ := json.MarshalIndent(v, "", "  ")
+	fmt.Println(string(out))
+}
+
+// query builds a path with optional query parameters, skipping empty values.
+func query(path string, params ...string) string {
+	q := url.Values{}
+	for i := 0; i+1 < len(params); i += 2 {
+		if params[i+1] != "" {
+			q.Set(params[i], params[i+1])
+		}
+	}
+	if len(q) == 0 {
+		return path
+	}
+	return path + "?" + q.Encode()
+}
+
+// --- Status ---
+
+func (cl *Client) Status() ([]byte, error) {
+	return cl.do("GET", "/status", nil)
+}
+
+// --- Containers ---
+
+type RunContainerRequest struct {
+	Image       string   `json:"image"`
+	Command     []string `json:"command,omitempty"`
+	Environment string   `json:"environment,omitempty"`
+	TimeoutSec  int      `json:"timeout_sec,omitempty"`
+	MemoryMB    int64    `json:"memory_mb"`
+	CPUs        int64    `json:"cpus"`
+}
+
+func (cl *Client) ListContainers(environment string) ([]byte, error) {
+	return cl.do("GET", query("/containers", "environment", environment), nil)
+}
+
+func (cl *Client) RunContainer(req RunContainerRequest) ([]byte, error) {
+	return cl.do("POST", "/containers/run", req)
+}
+
+func (cl *Client) RemoveContainer(id string) ([]byte, error) {
+	return cl.do("DELETE", "/containers/"+url.PathEscape(id), nil)
+}
+
+func (cl *Client) RemoveAllContainers(environment string) ([]byte, error) {
+	return cl.do("DELETE", query("/containers", "environment", environment), nil)
+}
+
+// --- Images ---
+
+type ImageRequest struct {
+	Image       string `json:"image"`
+	Environment string `json:"environment,omitempty"`
+}
+
+func (cl *Client) PullImage(image, environment string) ([]byte, error) {
+	return cl.do("POST", "/images/pull", ImageRequest{Image: image, Environment: environment})
+}
+
+func (cl *Client) RevertImage(image, environment string) ([]byte, error) {
+	return cl.do("POST", "/images/revert", ImageRequest{Image: image, Environment: environment})
+}
+
+func (cl *Client) ListImageTags(image string) ([]byte, error) {
+	return cl.do("GET", query("/images/tags", "image", image), nil)
+}
+
+// --- Image Polls ---
+
+type ImagePollRequest struct {
+	Image       string `json:"image"`
+	Environment string `json:"environment,omitempty"`
+	IntervalSec int    `json:"interval_sec,omitempty"`
+}
+
+func (cl *Client) ListImagePolls(environment string) ([]byte, error) {
+	return cl.do("GET", query("/images/polls", "environment", environment), nil)
+}
+
+func (cl *Client) CreateImagePoll(image, environment string, intervalSec int) ([]byte, error) {
+	return cl.do("POST", "/images/polls", ImagePollRequest{Image: image, Environment: environment, IntervalSec: intervalSec})
+}
+
+func (cl *Client) UpdateImagePoll(image, environment string, intervalSec int) ([]byte, error) {
+	return cl.do("PUT", "/images/polls", ImagePollRequest{Image: image, Environment: environment, IntervalSec: intervalSec})
+}
+
+func (cl *Client) DeleteImagePoll(image, environment string) ([]byte, error) {
+	return cl.do("DELETE", "/images/polls", ImageRequest{Image: image, Environment: environment})
+}
+
+// --- Registries ---
+
+type RegistryAddRequest struct {
+	Host          string `json:"host"`
+	Username      string `json:"username,omitempty"`
+	Password      string `json:"password,omitempty"`
+	IdentityToken string `json:"identity_token,omitempty"`
+	RegistryToken string `json:"registry_token,omitempty"`
+}
+
+func (cl *Client) ListRegistries() ([]byte, error) {
+	return cl.do("GET", "/registries", nil)
+}
+
+func (cl *Client) AddRegistry(req RegistryAddRequest) ([]byte, error) {
+	return cl.do("PUT", "/registries", req)
+}
+
+func (cl *Client) RemoveRegistry(host string) ([]byte, error) {
+	return cl.do("DELETE", "/registries", map[string]string{"host": host})
+}
+
+// --- Environments ---
+
+func (cl *Client) ListEnvironments() ([]byte, error) {
+	return cl.do("GET", "/environments", nil)
+}
+
+func (cl *Client) CreateEnvironment(name string) ([]byte, error) {
+	return cl.do("POST", "/environments", map[string]string{"name": name})
+}
+
+func (cl *Client) RemoveEnvironment(name string) ([]byte, error) {
+	return cl.do("DELETE", "/environments/"+url.PathEscape(name), nil)
+}
+
+// --- Secrets ---
+
+func (cl *Client) ListSecrets(environment string) ([]byte, error) {
+	return cl.do("GET", "/environments/"+url.PathEscape(environment)+"/secrets", nil)
+}
+
+func (cl *Client) SetSecret(environment, key, value string) ([]byte, error) {
+	return cl.do("PUT", "/environments/"+url.PathEscape(environment)+"/secrets", map[string]string{"key": key, "value": value})
+}
+
+func (cl *Client) RemoveSecret(environment, key string) ([]byte, error) {
+	return cl.do("DELETE", "/environments/"+url.PathEscape(environment)+"/secrets", map[string]string{"key": key})
+}
+
+// --- Logs & Actions ---
+
+func (cl *Client) Logs(limit int, environment string) ([]byte, error) {
+	return cl.do("GET", query("/logs", "limit", strconv.Itoa(limit), "environment", environment), nil)
+}
+
+func (cl *Client) Actions(limit int, environment string) ([]byte, error) {
+	return cl.do("GET", query("/actions", "limit", strconv.Itoa(limit), "environment", environment), nil)
+}

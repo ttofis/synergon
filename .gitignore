@@ -34,3 +34,6 @@ go.work.sum
 *.db
 *.db-wal
 *.db-shm
+
+# Notes
+.notes/

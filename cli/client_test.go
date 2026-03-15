@@ -1,0 +1,284 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+func testServer(t *testing.T, handler http.HandlerFunc) *Client {
+	t.Helper()
+	srv := httptest.NewServer(handler)
+	t.Cleanup(srv.Close)
+	return &Client{Host: srv.URL, Token: "testtoken", HTTP: srv.Client()}
+}
+
+func TestClient_Status(t *testing.T) {
+	cl := testServer(t, func(w http.ResponseWriter, r *http.Request) {
+		assertRequest(t, r, "GET", "/status")
+		json.NewEncoder(w).Encode(map[string]int{"running": 3})
+	})
+
+	data, err := cl.Status()
+	if err != nil {
+		t.Fatalf("Status: %v", err)
+	}
+	var result map[string]int
+	json.Unmarshal(data, &result)
+	if result["running"] != 3 {
+		t.Errorf("got running=%d, want 3", result["running"])
+	}
+}
+
+func TestClient_ListContainers(t *testing.T) {
+	cl := testServer(t, func(w http.ResponseWriter, r *http.Request) {
+		assertRequest(t, r, "GET", "/containers")
+		if r.URL.Query().Get("environment") != "staging" {
+			t.Errorf("expected environment=staging, got %q", r.URL.Query().Get("environment"))
+		}
+		w.Write([]byte(`[]`))
+	})
+
+	_, err := cl.ListContainers("staging")
+	if err != nil {
+		t.Fatalf("ListContainers: %v", err)
+	}
+}
+
+func TestClient_RunContainer(t *testing.T) {
+	cl := testServer(t, func(w http.ResponseWriter, r *http.Request) {
+		assertRequest(t, r, "POST", "/containers/run")
+		var body RunContainerRequest
+		json.NewDecoder(r.Body).Decode(&body)
+		if body.Image != "alpine" {
+			t.Errorf("got image=%q, want alpine", body.Image)
+		}
+		if body.MemoryMB != 512 {
+			t.Errorf("got memory=%d, want 512", body.MemoryMB)
+		}
+		w.WriteHeader(201)
+		w.Write([]byte(`{"container_id":"abc123","log_id":1}`))
+	})
+
+	data, err := cl.RunContainer(RunContainerRequest{
+		Image:    "alpine",
+		MemoryMB: 512,
+		CPUs:     1,
+	})
+	if err != nil {
+		t.Fatalf("RunContainer: %v", err)
+	}
+	var result map[string]any
+	json.Unmarshal(data, &result)
+	if result["container_id"] != "abc123" {
+		t.Errorf("got container_id=%v", result["container_id"])
+	}
+}
+
+func TestClient_RemoveContainer(t *testing.T) {
+	cl := testServer(t, func(w http.ResponseWriter, r *http.Request) {
+		assertRequest(t, r, "DELETE", "/containers/abc123")
+		w.Write([]byte(`{"status":"stopped"}`))
+	})
+
+	_, err := cl.RemoveContainer("abc123")
+	if err != nil {
+		t.Fatalf("RemoveContainer: %v", err)
+	}
+}
+
+func TestClient_PullImage(t *testing.T) {
+	cl := testServer(t, func(w http.ResponseWriter, r *http.Request) {
+		assertRequest(t, r, "POST", "/images/pull")
+		var body ImageRequest
+		json.NewDecoder(r.Body).Decode(&body)
+		if body.Image != "alpine:latest" {
+			t.Errorf("got image=%q", body.Image)
+		}
+		if body.Environment != "prod" {
+			t.Errorf("got env=%q", body.Environment)
+		}
+		w.Write([]byte(`{"status":"pulled"}`))
+	})
+
+	_, err := cl.PullImage("alpine:latest", "prod")
+	if err != nil {
+		t.Fatalf("PullImage: %v", err)
+	}
+}
+
+func TestClient_ListImageTags(t *testing.T) {
+	cl := testServer(t, func(w http.ResponseWriter, r *http.Request) {
+		assertRequest(t, r, "GET", "/images/tags")
+		if r.URL.Query().Get("image") != "alpine" {
+			t.Errorf("expected image=alpine")
+		}
+		w.Write([]byte(`{"tags":["latest","3.19"]}`))
+	})
+
+	_, err := cl.ListImageTags("alpine")
+	if err != nil {
+		t.Fatalf("ListImageTags: %v", err)
+	}
+}
+
+func TestClient_CreateImagePoll(t *testing.T) {
+	cl := testServer(t, func(w http.ResponseWriter, r *http.Request) {
+		assertRequest(t, r, "POST", "/images/polls")
+		var body ImagePollRequest
+		json.NewDecoder(r.Body).Decode(&body)
+		if body.IntervalSec != 300 {
+			t.Errorf("got interval=%d, want 300", body.IntervalSec)
+		}
+		w.WriteHeader(201)
+		w.Write([]byte(`{"status":"created"}`))
+	})
+
+	_, err := cl.CreateImagePoll("alpine", "global", 300)
+	if err != nil {
+		t.Fatalf("CreateImagePoll: %v", err)
+	}
+}
+
+func TestClient_AddRegistry(t *testing.T) {
+	cl := testServer(t, func(w http.ResponseWriter, r *http.Request) {
+		assertRequest(t, r, "PUT", "/registries")
+		var body RegistryAddRequest
+		json.NewDecoder(r.Body).Decode(&body)
+		if body.Host != "ghcr.io" {
+			t.Errorf("got host=%q", body.Host)
+		}
+		if body.Username != "user" {
+			t.Errorf("got username=%q", body.Username)
+		}
+		w.Write([]byte(`{"status":"saved"}`))
+	})
+
+	_, err := cl.AddRegistry(RegistryAddRequest{Host: "ghcr.io", Username: "user", Password: "pass"})
+	if err != nil {
+		t.Fatalf("AddRegistry: %v", err)
+	}
+}
+
+func TestClient_Environments(t *testing.T) {
+	cl := testServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case "GET":
+			assertRequest(t, r, "GET", "/environments")
+		case "POST":
+			assertRequest(t, r, "POST", "/environments")
+		case "DELETE":
+			assertRequest(t, r, "DELETE", "/environments/staging")
+		}
+		w.Write([]byte(`{"status":"ok"}`))
+	})
+
+	if _, err := cl.ListEnvironments(); err != nil {
+		t.Fatalf("ListEnvironments: %v", err)
+	}
+	if _, err := cl.CreateEnvironment("staging"); err != nil {
+		t.Fatalf("CreateEnvironment: %v", err)
+	}
+	if _, err := cl.RemoveEnvironment("staging"); err != nil {
+		t.Fatalf("RemoveEnvironment: %v", err)
+	}
+}
+
+func TestClient_Secrets(t *testing.T) {
+	cl := testServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"status":"ok"}`))
+	})
+
+	if _, err := cl.ListSecrets("prod"); err != nil {
+		t.Fatalf("ListSecrets: %v", err)
+	}
+	if _, err := cl.SetSecret("prod", "DB_HOST", "localhost"); err != nil {
+		t.Fatalf("SetSecret: %v", err)
+	}
+	if _, err := cl.RemoveSecret("prod", "DB_HOST"); err != nil {
+		t.Fatalf("RemoveSecret: %v", err)
+	}
+}
+
+func TestClient_Logs(t *testing.T) {
+	cl := testServer(t, func(w http.ResponseWriter, r *http.Request) {
+		assertRequest(t, r, "GET", "/logs")
+		if r.URL.Query().Get("limit") != "10" {
+			t.Errorf("expected limit=10, got %q", r.URL.Query().Get("limit"))
+		}
+		w.Write([]byte(`[]`))
+	})
+
+	_, err := cl.Logs(10, "")
+	if err != nil {
+		t.Fatalf("Logs: %v", err)
+	}
+}
+
+func TestClient_Actions(t *testing.T) {
+	cl := testServer(t, func(w http.ResponseWriter, r *http.Request) {
+		assertRequest(t, r, "GET", "/actions")
+		if r.URL.Query().Get("environment") != "prod" {
+			t.Errorf("expected environment=prod")
+		}
+		w.Write([]byte(`[]`))
+	})
+
+	_, err := cl.Actions(50, "prod")
+	if err != nil {
+		t.Fatalf("Actions: %v", err)
+	}
+}
+
+func TestClient_ErrorResponse(t *testing.T) {
+	cl := testServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(401)
+		w.Write([]byte(`{"message":"unauthorized"}`))
+	})
+
+	_, err := cl.Status()
+	if err == nil {
+		t.Fatal("expected error for 401")
+	}
+}
+
+func TestClient_AuthHeader(t *testing.T) {
+	cl := testServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer testtoken" {
+			t.Errorf("got auth=%q", r.Header.Get("Authorization"))
+		}
+		w.Write([]byte(`{}`))
+	})
+
+	cl.Status()
+}
+
+func TestQuery(t *testing.T) {
+	tests := []struct {
+		path   string
+		params []string
+		want   string
+	}{
+		{"/containers", nil, "/containers"},
+		{"/containers", []string{"environment", ""}, "/containers"},
+		{"/containers", []string{"environment", "prod"}, "/containers?environment=prod"},
+		{"/logs", []string{"limit", "10", "environment", "staging"}, "/logs?environment=staging&limit=10"},
+	}
+	for _, tt := range tests {
+		got := query(tt.path, tt.params...)
+		if got != tt.want {
+			t.Errorf("query(%q, %v) = %q, want %q", tt.path, tt.params, got, tt.want)
+		}
+	}
+}
+
+func assertRequest(t *testing.T, r *http.Request, method, path string) {
+	t.Helper()
+	if r.Method != method {
+		t.Errorf("expected method %s, got %s", method, r.Method)
+	}
+	if r.URL.Path != path {
+		t.Errorf("expected path %s, got %s", path, r.URL.Path)
+	}
+}
