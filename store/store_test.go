@@ -34,6 +34,30 @@ func mustAction(t *testing.T, s *Store, action string) int64 {
 }
 
 // ---------------------------------------------------------------------------
+// DB file permissions
+// ---------------------------------------------------------------------------
+
+func TestNewCreatesFileWith0600(t *testing.T) {
+	dir := t.TempDir()
+	path := dir + "/test-perms.db"
+
+	s, err := New(path)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	s.Close()
+
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("Stat: %v", err)
+	}
+	perm := info.Mode().Perm()
+	if perm != 0600 {
+		t.Errorf("expected 0600, got %04o", perm)
+	}
+}
+
+// ---------------------------------------------------------------------------
 // Container logs
 // ---------------------------------------------------------------------------
 

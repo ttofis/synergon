@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"embed"
+	"os"
 
 	_ "github.com/mattn/go-sqlite3"
 	"github.com/pressly/goose/v3"
@@ -16,6 +17,15 @@ type Store struct {
 }
 
 func New(path string) (*Store, error) {
+	// Ensure DB file is owner-readable only (0600) before SQLite opens it.
+	if _, err := os.Stat(path); os.IsNotExist(err) {
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
+		if err != nil {
+			return nil, err
+		}
+		f.Close()
+	}
+
 	db, err := sql.Open("sqlite3", path+"?_journal_mode=WAL")
 	if err != nil {
 		return nil, err
