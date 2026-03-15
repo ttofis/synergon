@@ -311,6 +311,58 @@ func (s *Store) RecentLogs(limit int, environment string) ([]ContainerLog, error
 }
 
 // ---------------------------------------------------------------------------
+// Image listing
+// ---------------------------------------------------------------------------
+
+// ImageSummary represents a unique image within an environment.
+type ImageSummary struct {
+	Image       string    `json:"image"`
+	Digest      string    `json:"digest"`
+	Environment string    `json:"environment"`
+	PulledAt    time.Time `json:"pulled_at"`
+}
+
+// ListImages returns distinct images for an environment, showing the most
+// recent pull for each. If environment is "global" or empty, returns images
+// from all environments.
+func (s *Store) ListImages(environment string) ([]ImageSummary, error) {
+	var q string
+	var args []any
+	if environment == "" || environment == "global" {
+		q = `SELECT image, digest, environment, pulled_at
+		     FROM image_pulls
+		     WHERE id IN (
+		         SELECT MAX(id) FROM image_pulls GROUP BY image, environment
+		     )
+		     ORDER BY image, environment`
+	} else {
+		q = `SELECT image, digest, environment, pulled_at
+		     FROM image_pulls
+		     WHERE environment = ? AND id IN (
+		         SELECT MAX(id) FROM image_pulls WHERE environment = ? GROUP BY image
+		     )
+		     ORDER BY image`
+		args = []any{environment, environment}
+	}
+
+	rows, err := s.db.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var images []ImageSummary
+	for rows.Next() {
+		var img ImageSummary
+		if err := rows.Scan(&img.Image, &img.Digest, &img.Environment, &img.PulledAt); err != nil {
+			return nil, err
+		}
+		images = append(images, img)
+	}
+	return images, rows.Err()
+}
+
+// ---------------------------------------------------------------------------
 // Image pulls
 // ---------------------------------------------------------------------------
 

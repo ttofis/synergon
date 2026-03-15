@@ -41,6 +41,7 @@ func New(cfg *config.Config, mgr *docker.Manager, s *store.Store, sec *secrets.E
 	api.DELETE("/containers", deleteAllContainers(mgr, s))
 
 	// Image operations
+	api.GET("/images", listImages(s))
 	api.POST("/images/pull", pullImage(mgr, s))
 	api.POST("/images/revert", revertImage(mgr, s))
 	api.GET("/images/tags", listImageTags(mgr, s))
@@ -164,6 +165,18 @@ func deleteAllContainers(mgr *docker.Manager, s *store.Store) echo.HandlerFunc {
 // ---------------------------------------------------------------------------
 // Images
 // ---------------------------------------------------------------------------
+
+// GET /images?environment=
+func listImages(s *store.Store) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		env := c.QueryParam("environment")
+		images, err := s.ListImages(env)
+		if err != nil {
+			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		}
+		return c.JSON(http.StatusOK, map[string]any{"images": images})
+	}
+}
 
 // POST /images/pull  { "image": "alpine:latest", "environment": "staging" }
 func pullImage(mgr *docker.Manager, s *store.Store) echo.HandlerFunc {

@@ -137,6 +137,10 @@ type ImageRequest struct {
 	Environment string `json:"environment,omitempty"`
 }
 
+func (cl *Client) ListImages(environment string) ([]byte, error) {
+	return cl.do("GET", query("/images", "environment", environment), nil)
+}
+
 func (cl *Client) PullImage(image, environment string) ([]byte, error) {
 	return cl.do("POST", "/images/pull", ImageRequest{Image: image, Environment: environment})
 }

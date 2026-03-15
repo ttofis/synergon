@@ -9,6 +9,22 @@ func imagesCommand() *cli.Command {
 		Usage:   "Manage images and polls",
 		Subcommands: []*cli.Command{
 			{
+				Name:    "list",
+				Aliases: []string{"ls"},
+				Usage:   "List images available in an environment",
+				Flags: []cli.Flag{
+					&cli.StringFlag{Name: "environment", Aliases: []string{"e"}, Usage: "Filter by environment"},
+				},
+				Action: func(c *cli.Context) error {
+					data, err := clientFromCtx(c).ListImages(c.String("environment"))
+					if err != nil {
+						return err
+					}
+					printJSON(data)
+					return nil
+				},
+			},
+			{
 				Name:  "pull",
 				Usage: "Pull an image",
 				Flags: []cli.Flag{

@@ -168,6 +168,59 @@ func TestRecentLogsEnvironmentFilter(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
+// Image listing
+// ---------------------------------------------------------------------------
+
+func TestListImages(t *testing.T) {
+	s := tempStore(t)
+	s.CreateEnvironment("staging")
+
+	s.RecordImagePull("alpine:latest", "sha256:aaa", "global", 7)
+	s.RecordImagePull("nginx:latest", "sha256:bbb", "staging", 7)
+	s.RecordImagePull("alpine:latest", "sha256:ccc", "global", 7) // newer digest
+
+	// List all
+	all, err := s.ListImages("global")
+	if err != nil {
+		t.Fatalf("ListImages: %v", err)
+	}
+	if len(all) != 2 {
+		t.Fatalf("expected 2 images, got %d", len(all))
+	}
+
+	// alpine should have the latest digest
+	for _, img := range all {
+		if img.Image == "alpine:latest" && img.Digest != "sha256:ccc" {
+			t.Errorf("expected latest digest sha256:ccc for alpine, got %s", img.Digest)
+		}
+	}
+
+	// Filter by staging
+	staging, err := s.ListImages("staging")
+	if err != nil {
+		t.Fatalf("ListImages staging: %v", err)
+	}
+	if len(staging) != 1 {
+		t.Fatalf("expected 1 staging image, got %d", len(staging))
+	}
+	if staging[0].Image != "nginx:latest" {
+		t.Errorf("expected nginx:latest, got %s", staging[0].Image)
+	}
+}
+
+func TestListImagesEmpty(t *testing.T) {
+	s := tempStore(t)
+
+	images, err := s.ListImages("global")
+	if err != nil {
+		t.Fatalf("ListImages: %v", err)
+	}
+	if images != nil {
+		t.Errorf("expected nil, got %v", images)
+	}
+}
+
+// ---------------------------------------------------------------------------
 // Image pulls
 // ---------------------------------------------------------------------------
 

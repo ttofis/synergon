@@ -119,6 +119,27 @@ func TestClient_RemoveContainer(t *testing.T) {
 	}
 }
 
+func TestClient_ListImages(t *testing.T) {
+	cl := testServer(t, func(w http.ResponseWriter, r *http.Request) {
+		assertRequest(t, r, "GET", "/images")
+		if r.URL.Query().Get("environment") != "staging" {
+			t.Errorf("expected environment=staging, got %q", r.URL.Query().Get("environment"))
+		}
+		w.Write([]byte(`{"images":[{"image":"alpine:latest"}]}`))
+	})
+
+	data, err := cl.ListImages("staging")
+	if err != nil {
+		t.Fatalf("ListImages: %v", err)
+	}
+	var result map[string]any
+	json.Unmarshal(data, &result)
+	images := result["images"].([]any)
+	if len(images) != 1 {
+		t.Errorf("expected 1 image, got %d", len(images))
+	}
+}
+
 func TestClient_PullImage(t *testing.T) {
 	cl := testServer(t, func(w http.ResponseWriter, r *http.Request) {
 		assertRequest(t, r, "POST", "/images/pull")

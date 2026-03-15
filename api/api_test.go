@@ -676,6 +676,51 @@ func TestListEnvVarsInternalForbidden(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
+// List images
+// ---------------------------------------------------------------------------
+
+func TestListImages(t *testing.T) {
+	s := tempStore(t)
+	s.CreateEnvironment("staging")
+	e := echo.New()
+
+	s.RecordImagePull("alpine:latest", "sha256:aaa", "global", 7)
+	s.RecordImagePull("nginx:latest", "sha256:bbb", "staging", 7)
+
+	handler := listImages(s)
+
+	// List all
+	req := httptest.NewRequest(http.MethodGet, "/images", nil)
+	rec := httptest.NewRecorder()
+	c := e.NewContext(req, rec)
+
+	handler(c)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rec.Code)
+	}
+
+	var result struct {
+		Images []store.ImageSummary `json:"images"`
+	}
+	json.Unmarshal(rec.Body.Bytes(), &result)
+	if len(result.Images) != 2 {
+		t.Errorf("expected 2 images, got %d", len(result.Images))
+	}
+
+	// Filter by environment
+	req = httptest.NewRequest(http.MethodGet, "/images?environment=staging", nil)
+	rec = httptest.NewRecorder()
+	c = e.NewContext(req, rec)
+
+	handler(c)
+
+	json.Unmarshal(rec.Body.Bytes(), &result)
+	if len(result.Images) != 1 {
+		t.Errorf("expected 1 staging image, got %d", len(result.Images))
+	}
+}
+
+// ---------------------------------------------------------------------------
 // Image polls
 // ---------------------------------------------------------------------------
 
