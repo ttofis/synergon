@@ -172,6 +172,35 @@ func TestLoadLogOutputLimitsInvalid(t *testing.T) {
 	}
 }
 
+func TestLoadTLSPartialConfig(t *testing.T) {
+	t.Setenv("LAUNCHER_TLS_CERT", "/path/to/cert.pem")
+	// TLS_KEY intentionally not set
+	os.Unsetenv("LAUNCHER_TLS_KEY")
+
+	_, err := Load()
+	if err == nil {
+		t.Error("expected error when only TLS_CERT is set")
+	}
+}
+
+func TestLoadTLSFullConfig(t *testing.T) {
+	t.Setenv("LAUNCHER_TOTAL_CPUS", "4")
+	t.Setenv("LAUNCHER_TOTAL_MEM_MB", "8192")
+	t.Setenv("LAUNCHER_TLS_CERT", "/path/to/cert.pem")
+	t.Setenv("LAUNCHER_TLS_KEY", "/path/to/key.pem")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error: %v", err)
+	}
+	if cfg.TLSCert != "/path/to/cert.pem" {
+		t.Errorf("expected cert path, got %s", cfg.TLSCert)
+	}
+	if cfg.TLSKey != "/path/to/key.pem" {
+		t.Errorf("expected key path, got %s", cfg.TLSKey)
+	}
+}
+
 func TestLoadInvalidEnv(t *testing.T) {
 	t.Setenv("LAUNCHER_TOTAL_CPUS", "notanumber")
 	_, err := Load()

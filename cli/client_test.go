@@ -403,6 +403,27 @@ func TestQuery(t *testing.T) {
 	}
 }
 
+func TestNormalizeHost(t *testing.T) {
+	tests := []struct {
+		input string
+		want  string
+	}{
+		{"http://localhost:8080", "http://localhost:8080"},
+		{"https://myserver:8080", "https://myserver:8080"},
+		{"localhost:8080", "http://localhost:8080"},
+		{"127.0.0.1:8080", "http://127.0.0.1:8080"},
+		{"myserver:8080", "https://myserver:8080"},
+		{"myserver.example.com:443", "https://myserver.example.com:443"},
+		{"myserver.example.com", "https://myserver.example.com"},
+	}
+	for _, tt := range tests {
+		got := normalizeHost(tt.input)
+		if got != tt.want {
+			t.Errorf("normalizeHost(%q) = %q, want %q", tt.input, got, tt.want)
+		}
+	}
+}
+
 func assertRequest(t *testing.T, r *http.Request, method, path string) {
 	t.Helper()
 	if r.Method != method {

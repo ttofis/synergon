@@ -31,6 +31,10 @@ type Config struct {
 	LogOutputMaxLines int // max lines per stream (stdout/stderr)
 	LogOutputMaxBytes int // max bytes per stream (stdout/stderr)
 
+	// TLS (optional)
+	TLSCert string // path to TLS certificate file
+	TLSKey  string // path to TLS private key file
+
 	// Encryption
 	EncryptionKey []byte // 32 bytes for AES-256-GCM
 
@@ -43,6 +47,12 @@ func Load() (*Config, error) {
 		Port:     envOrDefault("LAUNCHER_PORT", "8080"),
 		APIToken: os.Getenv("LAUNCHER_API_TOKEN"),
 		DBPath:   envOrDefault("LAUNCHER_DB_PATH", "/data/launcher.db"),
+	}
+
+	cfg.TLSCert = os.Getenv("LAUNCHER_TLS_CERT")
+	cfg.TLSKey = os.Getenv("LAUNCHER_TLS_KEY")
+	if (cfg.TLSCert == "") != (cfg.TLSKey == "") {
+		return nil, fmt.Errorf("LAUNCHER_TLS_CERT and LAUNCHER_TLS_KEY must both be set or both be empty")
 	}
 
 	// Generate a random token if none provided and print it

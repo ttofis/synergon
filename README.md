@@ -176,6 +176,8 @@ All configuration is via environment variables:
 | `LAUNCHER_LOG_OUTPUT_MAX_BYTES` | `512000` | Max bytes captured per stream (stdout/stderr) |
 | `LAUNCHER_ENCRYPTION_KEY` | *(ephemeral)* | Hex-encoded 32-byte key for secret encryption (see below) |
 | `LAUNCHER_DB_PATH` | `/data/launcher.db` | SQLite database path |
+| `LAUNCHER_TLS_CERT` | *(none)* | Path to TLS certificate file (enables HTTPS) |
+| `LAUNCHER_TLS_KEY` | *(none)* | Path to TLS private key file (must be set with TLS_CERT) |
 
 ### Encryption Key
 

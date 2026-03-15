@@ -84,9 +84,16 @@ func main() {
 	// Start server in goroutine
 	go func() {
 		addr := ":" + cfg.Port
-		slog.Info("listening", "addr", addr)
-		if err := e.Start(addr); err != nil {
-			slog.Info("server stopped", "error", err)
+		if cfg.TLSCert != "" {
+			slog.Info("listening (TLS)", "addr", addr)
+			if err := e.StartTLS(addr, cfg.TLSCert, cfg.TLSKey); err != nil {
+				slog.Info("server stopped", "error", err)
+			}
+		} else {
+			slog.Info("listening", "addr", addr)
+			if err := e.Start(addr); err != nil {
+				slog.Info("server stopped", "error", err)
+			}
 		}
 	}()
 

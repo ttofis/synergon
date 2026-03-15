@@ -15,7 +15,7 @@ func authCommand() *cli.Command {
 				Name:  "set",
 				Usage: "Store host and token for future requests",
 				Flags: []cli.Flag{
-					&cli.StringFlag{Name: "host", Usage: "API host URL (e.g. http://myserver:8080)"},
+					&cli.StringFlag{Name: "host", Usage: "API host (e.g. myserver:8080 — HTTPS assumed unless localhost)"},
 					&cli.StringFlag{Name: "token", Usage: "API bearer token"},
 				},
 				Action: func(c *cli.Context) error {

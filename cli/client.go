@@ -13,6 +13,24 @@ import (
 	"github.com/urfave/cli/v2"
 )
 
+// normalizeHost ensures the host has a scheme. Uses http for localhost/127.0.0.1,
+// https for everything else.
+func normalizeHost(host string) string {
+	if strings.HasPrefix(host, "http://") || strings.HasPrefix(host, "https://") {
+		return host
+	}
+	// Strip any trailing slashes for hostname check.
+	bare := strings.TrimRight(host, "/")
+	hostPart := bare
+	if i := strings.Index(bare, ":"); i != -1 {
+		hostPart = bare[:i]
+	}
+	if hostPart == "localhost" || hostPart == "127.0.0.1" {
+		return "http://" + host
+	}
+	return "https://" + host
+}
+
 type Client struct {
 	Host  string
 	Token string
@@ -30,6 +48,7 @@ func clientFromCtx(c *cli.Context) *Client {
 		token = cfg.Token
 	}
 	host = strings.TrimRight(host, "/")
+	host = normalizeHost(host)
 	return &Client{Host: host, Token: token, HTTP: &http.Client{}}
 }
 
