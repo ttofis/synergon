@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/labstack/echo/v4"
 
@@ -53,7 +54,7 @@ func tempSecrets(t *testing.T, s *store.Store) *secrets.Engine {
 
 func TestTokenAuthRejectsNoHeader(t *testing.T) {
 	e := echo.New()
-	mw := tokenAuth("secret")
+	mw := tokenAuth("secret", newAuthTracker(5, time.Minute, 5*time.Minute))
 	handler := mw(func(c echo.Context) error {
 		return c.String(http.StatusOK, "ok")
 	})
@@ -70,7 +71,7 @@ func TestTokenAuthRejectsNoHeader(t *testing.T) {
 
 func TestTokenAuthRejectsBadToken(t *testing.T) {
 	e := echo.New()
-	mw := tokenAuth("secret")
+	mw := tokenAuth("secret", newAuthTracker(5, time.Minute, 5*time.Minute))
 	handler := mw(func(c echo.Context) error {
 		return c.String(http.StatusOK, "ok")
 	})
@@ -88,7 +89,7 @@ func TestTokenAuthRejectsBadToken(t *testing.T) {
 
 func TestTokenAuthAcceptsValid(t *testing.T) {
 	e := echo.New()
-	mw := tokenAuth("secret")
+	mw := tokenAuth("secret", newAuthTracker(5, time.Minute, 5*time.Minute))
 	handler := mw(func(c echo.Context) error {
 		return c.String(http.StatusOK, "ok")
 	})
@@ -101,5 +102,88 @@ func TestTokenAuthAcceptsValid(t *testing.T) {
 	handler(c)
 	if rec.Code != http.StatusOK {
 		t.Errorf("expected 200, got %d", rec.Code)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Auth failure blocking
+// ---------------------------------------------------------------------------
+
+func TestAuthTrackerBlocksAfterThreshold(t *testing.T) {
+	tracker := newAuthTracker(3, time.Minute, 5*time.Minute)
+
+	for i := range 3 {
+		blocked := tracker.recordFailure("1.2.3.4")
+		if i < 2 && blocked {
+			t.Fatalf("should not be blocked after %d failures", i+1)
+		}
+	}
+
+	if !tracker.isBlocked("1.2.3.4") {
+		t.Error("expected IP to be blocked after 3 failures")
+	}
+	if tracker.isBlocked("5.6.7.8") {
+		t.Error("unrelated IP should not be blocked")
+	}
+}
+
+func TestAuthTrackerBlockExpires(t *testing.T) {
+	tracker := newAuthTracker(2, time.Minute, 1*time.Millisecond)
+
+	tracker.recordFailure("1.2.3.4")
+	tracker.recordFailure("1.2.3.4")
+
+	if !tracker.isBlocked("1.2.3.4") {
+		t.Fatal("expected IP to be blocked")
+	}
+
+	time.Sleep(5 * time.Millisecond)
+
+	if tracker.isBlocked("1.2.3.4") {
+		t.Error("expected block to have expired")
+	}
+}
+
+func TestAuthBlockMiddlewareReturns429(t *testing.T) {
+	tracker := newAuthTracker(1, time.Minute, 5*time.Minute)
+	tracker.recordFailure("192.0.2.1")
+
+	e := echo.New()
+	mw := authBlockMiddleware(tracker)
+	handler := mw(func(c echo.Context) error {
+		return c.String(http.StatusOK, "ok")
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.RemoteAddr = "192.0.2.1:12345"
+	rec := httptest.NewRecorder()
+	c := e.NewContext(req, rec)
+
+	handler(c)
+	if rec.Code != http.StatusTooManyRequests {
+		t.Errorf("expected 429, got %d", rec.Code)
+	}
+}
+
+func TestTokenAuthRecordsFailure(t *testing.T) {
+	tracker := newAuthTracker(2, time.Minute, 5*time.Minute)
+	e := echo.New()
+	mw := tokenAuth("secret", tracker)
+	handler := mw(func(c echo.Context) error {
+		return c.String(http.StatusOK, "ok")
+	})
+
+	// Two bad attempts
+	for range 2 {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Header.Set("Authorization", "Bearer wrong")
+		req.RemoteAddr = "10.0.0.1:9999"
+		rec := httptest.NewRecorder()
+		c := e.NewContext(req, rec)
+		handler(c)
+	}
+
+	if !tracker.isBlocked("10.0.0.1") {
+		t.Error("expected IP to be blocked after 2 bad tokens")
 	}
 }

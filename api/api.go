@@ -4,6 +4,7 @@ import (
 	"crypto/subtle"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/labstack/echo/v4"
 	"github.com/labstack/echo/v4/middleware"
@@ -35,8 +36,17 @@ func New(cfg *config.Config, mgr *docker.Manager, s *store.Store, sec *secrets.E
 
 	e.Use(middleware.Recover())
 
+	// Global rate limit: 1000 req/s per IP with burst of 1000.
+	e.Use(middleware.RateLimiter(middleware.NewRateLimiterMemoryStoreWithConfig(
+		middleware.RateLimiterMemoryStoreConfig{Rate: 1000, Burst: 1000, ExpiresIn: 5 * time.Minute},
+	)))
+
+	// Auth failure tracker: block IP after 5 failures within 1 minute for 5 minutes.
+	tracker := newAuthTracker(5, 1*time.Minute, 5*time.Minute)
+	e.Use(authBlockMiddleware(tracker))
+
 	// Auth: bearer token
-	api := e.Group("", tokenAuth(cfg.APIToken))
+	api := e.Group("", tokenAuth(cfg.APIToken, tracker))
 
 	// Container operations
 	api.POST("/containers/run", runContainer(mgr, s))
@@ -85,7 +95,8 @@ func New(cfg *config.Config, mgr *docker.Manager, s *store.Store, sec *secrets.E
 }
 
 // tokenAuth validates the Authorization: Bearer <token> header.
-func tokenAuth(token string) echo.MiddlewareFunc {
+// Failed attempts are recorded in the tracker for IP-based blocking.
+func tokenAuth(token string, tracker *authTracker) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {
 			auth := c.Request().Header.Get("Authorization")
@@ -93,6 +104,7 @@ func tokenAuth(token string) echo.MiddlewareFunc {
 				return c.JSON(http.StatusUnauthorized, map[string]string{"error": "missing or invalid Authorization header"})
 			}
 			if subtle.ConstantTimeCompare([]byte(auth[7:]), []byte(token)) == 0 {
+				tracker.recordFailure(c.RealIP())
 				return c.JSON(http.StatusUnauthorized, map[string]string{"error": "invalid token"})
 			}
 			return next(c)
