@@ -1,7 +1,7 @@
 package api
 
 import (
-	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
 
@@ -17,7 +17,7 @@ import (
 func recordAction(s *store.Store, c echo.Context, action, detail string) int64 {
 	id, err := s.InsertAction(action, detail, c.RealIP())
 	if err != nil {
-		fmt.Printf("warning: failed to record action: %v\n", err)
+		slog.Error("failed to record action", "action", action, "error", err)
 	}
 	return id
 }
@@ -27,7 +27,6 @@ func New(cfg *config.Config, mgr *docker.Manager, s *store.Store) *echo.Echo {
 	e.HideBanner = true
 
 	e.Use(middleware.Recover())
-	e.Use(middleware.Logger())
 
 	// Auth: bearer token
 	api := e.Group("", tokenAuth(cfg.APIToken))

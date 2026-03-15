@@ -5,7 +5,9 @@ import (
 	"database/sql"
 	"embed"
 	"fmt"
+	"log/slog"
 	"time"
+
 
 	_ "github.com/mattn/go-sqlite3"
 	"github.com/pressly/goose/v3"
@@ -228,9 +230,9 @@ func (s *Store) PruneOlderThan(d time.Duration) (int64, error) {
 func (s *Store) StartPruneLoop(ctx context.Context, interval, maxAge time.Duration) {
 	// Run once immediately on startup
 	if n, err := s.PruneOlderThan(maxAge); err != nil {
-		fmt.Printf("prune error: %v\n", err)
+		slog.Error("prune failed", "error", err)
 	} else if n > 0 {
-		fmt.Printf("pruned %d old log entries\n", n)
+		slog.Info("pruned old log entries", "count", n)
 	}
 
 	go func() {
@@ -242,9 +244,9 @@ func (s *Store) StartPruneLoop(ctx context.Context, interval, maxAge time.Durati
 				return
 			case <-ticker.C:
 				if n, err := s.PruneOlderThan(maxAge); err != nil {
-					fmt.Printf("prune error: %v\n", err)
+					slog.Error("prune failed", "error", err)
 				} else if n > 0 {
-					fmt.Printf("pruned %d old log entries\n", n)
+					slog.Info("pruned old log entries", "count", n)
 				}
 			}
 		}

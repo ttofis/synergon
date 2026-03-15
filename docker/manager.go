@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"strconv"
 	"sync"
@@ -171,7 +172,7 @@ func (m *Manager) Run(ctx context.Context, req RunRequest) (*RunResponse, error)
 	logID, err := m.store.InsertLog(req.ActionID, resp.ID, req.Image, cmdStr)
 	if err != nil {
 		// Non-fatal — container is already running
-		fmt.Printf("warning: failed to insert log: %v\n", err)
+		slog.Error("failed to insert log", "container", resp.ID[:12], "error", err)
 	}
 
 	// Background goroutine: wait for completion, enforce timeout, release resources
@@ -200,7 +201,7 @@ func (m *Manager) watchContainer(id string, req RunRequest, logID int64) {
 	case err := <-errCh:
 		if err != nil {
 			// Timeout or other error — kill the container
-			fmt.Printf("container %s wait error: %v — killing\n", id[:12], err)
+			slog.Warn("container wait error, killing", "container", id[:12], "error", err)
 			killCtx, killCancel := context.WithTimeout(context.Background(), 10*time.Second)
 			_ = m.cli.ContainerKill(killCtx, id, "SIGKILL")
 			killCancel()
@@ -372,7 +373,7 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 		if memMB <= 0 || cpus <= 0 {
 			// Pre-label container or missing info — can't account for resources,
 			// but still watch it for cleanup.
-			fmt.Printf("reconcile: container %s has no resource labels, skipping resource accounting\n", c.ID[:12])
+			slog.Warn("reconcile: container missing resource labels", "container", c.ID[:12])
 		}
 
 		req := RunRequest{
@@ -388,7 +389,7 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 			remaining := time.Duration(timeoutSec)*time.Second - elapsed
 			if remaining <= 0 {
 				// Already past deadline — kill immediately
-				fmt.Printf("reconcile: container %s past timeout, killing\n", c.ID[:12])
+				slog.Info("reconcile: container past timeout, killing", "container", c.ID[:12])
 				killCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 				_ = m.cli.ContainerKill(killCtx, c.ID, "SIGKILL")
 				cancel()
@@ -409,8 +410,8 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 		m.runningCount++
 		m.mu.Unlock()
 
-		fmt.Printf("reconcile: re-attached watcher for container %s (image=%s, timeout_remaining=%ds)\n",
-			c.ID[:12], c.Image, req.TimeoutSec)
+		slog.Info("reconcile: re-attached watcher",
+			"container", c.ID[:12], "image", c.Image, "timeout_remaining", req.TimeoutSec)
 
 		go m.watchContainer(c.ID, req, 0)
 	}

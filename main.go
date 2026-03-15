@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
@@ -14,33 +15,48 @@ import (
 	"launcher/store"
 )
 
+const banner = `
+ _      _   _   _ _  _  ___ _  _ ___ ___
+| |    /_\ | | | | \| |/ __| || | __| _ \
+| |__ / _ \| |_| | .  | (__| __ | _||   /
+|____/_/ \_\\___/|_|\_|\___|_||_|___|_|_\  %s
+`
+
+var version = "v0.0.1"
+
 func main() {
+	fmt.Printf(banner, version)
+
 	cfg, err := config.Load()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "config: %v\n", err)
+		slog.Error("config failed", "error", err)
 		os.Exit(1)
 	}
 
-	fmt.Printf("Resources: %d CPUs, %d MB RAM (shared_cores=%v, max_containers=%d)\n",
-		cfg.TotalCPUs, cfg.TotalMemMB, cfg.SharedCores, cfg.MaxContainers)
+	slog.Info("resources detected",
+		"cpus", cfg.TotalCPUs,
+		"mem_mb", cfg.TotalMemMB,
+		"shared_cores", cfg.SharedCores,
+		"max_containers", cfg.MaxContainers,
+	)
 
 	s, err := store.New(cfg.DBPath)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "store: %v\n", err)
+		slog.Error("store failed", "error", err)
 		os.Exit(1)
 	}
 	defer s.Close()
 
 	mgr, err := docker.NewManager(cfg, s)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "docker: %v\n", err)
+		slog.Error("docker failed", "error", err)
 		os.Exit(1)
 	}
 	defer mgr.Close()
 
 	// Re-adopt any containers still running from before a restart
 	if err := mgr.Reconcile(context.Background()); err != nil {
-		fmt.Fprintf(os.Stderr, "reconcile warning: %v\n", err)
+		slog.Warn("reconcile failed", "error", err)
 	}
 
 	// Prune logs older than 7 days, check every hour
@@ -53,9 +69,9 @@ func main() {
 	// Start server in goroutine
 	go func() {
 		addr := ":" + cfg.Port
-		fmt.Printf("Listening on %s\n", addr)
+		slog.Info("listening", "addr", addr)
 		if err := e.Start(addr); err != nil {
-			fmt.Printf("server stopped: %v\n", err)
+			slog.Info("server stopped", "error", err)
 		}
 	}()
 
@@ -64,10 +80,10 @@ func main() {
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
 	<-quit
 
-	fmt.Println("Shutting down...")
+	slog.Info("shutting down")
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if err := e.Shutdown(ctx); err != nil {
-		fmt.Fprintf(os.Stderr, "shutdown: %v\n", err)
+		slog.Error("shutdown failed", "error", err)
 	}
 }

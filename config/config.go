@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"log/slog"
 	"os"
 	"runtime"
 	"strconv"
@@ -42,7 +43,7 @@ func Load() (*Config, error) {
 			return nil, fmt.Errorf("generating token: %w", err)
 		}
 		cfg.APIToken = token
-		fmt.Printf("No API_TOKEN set — generated token: %s\n", token)
+		slog.Warn("no API_TOKEN set, generated token", "token", token)
 	}
 
 	// Detect or override CPU count
