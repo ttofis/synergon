@@ -1,0 +1,1150 @@
+openapi: "3.0.3"
+info:
+  title: Launcher API
+  description: Container orchestration API with resource pooling, image management, and environment-scoped secrets.
+  version: "1.0.0"
+
+servers:
+  - url: http://localhost:{port}
+    variables:
+      port:
+        default: "8080"
+
+security:
+  - bearerAuth: []
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+
+    RunRequest:
+      type: object
+      required: [image, memory_mb, cpus]
+      properties:
+        image:
+          type: string
+          example: "alpine:latest"
+        command:
+          type: array
+          items:
+            type: string
+          example: ["echo", "hello"]
+        name:
+          type: string
+          description: Optional user-defined container name.
+        environment:
+          type: string
+          default: "global"
+        timeout_sec:
+          type: integer
+          description: "0 = no timeout."
+          default: 0
+        memory_mb:
+          type: integer
+          format: int64
+          minimum: 1
+        cpus:
+          type: integer
+          format: int64
+          minimum: 1
+        pool:
+          type: string
+          enum: [dedicated, shared]
+          default: dedicated
+
+    RunResponse:
+      type: object
+      properties:
+        container_id:
+          type: string
+        log_id:
+          type: integer
+          format: int64
+
+    ContainerInfo:
+      type: object
+      properties:
+        container_id:
+          type: string
+        name:
+          type: string
+        image:
+          type: string
+        command:
+          type: string
+        state:
+          type: string
+        status:
+          type: string
+        environment:
+          type: string
+        created_at:
+          type: integer
+          format: int64
+
+    DeleteContainerResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: stopped
+        container_id:
+          type: string
+
+    DeleteAllContainersResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: stopped
+        count:
+          type: integer
+
+    ImageSummary:
+      type: object
+      properties:
+        image:
+          type: string
+        digest:
+          type: string
+        environment:
+          type: string
+        pulled_at:
+          type: string
+          format: date-time
+
+    PullImageRequest:
+      type: object
+      required: [image]
+      properties:
+        image:
+          type: string
+        environment:
+          type: string
+          default: "global"
+
+    PullImageResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: pulled
+        image:
+          type: string
+        digest:
+          type: string
+        environment:
+          type: string
+
+    RevertImageRequest:
+      type: object
+      required: [image]
+      properties:
+        image:
+          type: string
+        environment:
+          type: string
+          default: "global"
+
+    RevertImageResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: reverted
+        image:
+          type: string
+        digest:
+          type: string
+        environment:
+          type: string
+
+    ImagePollConfig:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        image:
+          type: string
+        environment:
+          type: string
+        interval_sec:
+          type: integer
+        last_checked_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+
+    CreateImagePollRequest:
+      type: object
+      required: [image, interval_sec]
+      properties:
+        image:
+          type: string
+        environment:
+          type: string
+          default: "global"
+        interval_sec:
+          type: integer
+          minimum: 1
+
+    CreateImagePollResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: created
+        image:
+          type: string
+        environment:
+          type: string
+        interval_sec:
+          type: integer
+
+    UpdateImagePollRequest:
+      type: object
+      required: [image, interval_sec]
+      properties:
+        image:
+          type: string
+        environment:
+          type: string
+          default: "global"
+        interval_sec:
+          type: integer
+          minimum: 1
+
+    UpdateImagePollResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: updated
+        image:
+          type: string
+        environment:
+          type: string
+        interval_sec:
+          type: integer
+
+    DeleteImagePollRequest:
+      type: object
+      required: [image]
+      properties:
+        image:
+          type: string
+        environment:
+          type: string
+          default: "global"
+
+    DeleteImagePollResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: deleted
+        image:
+          type: string
+        environment:
+          type: string
+
+    RegistryCredentials:
+      type: object
+      required: [host]
+      properties:
+        host:
+          type: string
+          description: Registry hostname only (e.g. ghcr.io), not a repository path.
+          example: "ghcr.io"
+        username:
+          type: string
+        password:
+          type: string
+        identity_token:
+          type: string
+        registry_token:
+          type: string
+
+    SetRegistryResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: saved
+        registry:
+          type: string
+
+    DeleteRegistryRequest:
+      type: object
+      required: [host]
+      properties:
+        host:
+          type: string
+
+    DeleteRegistryResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: deleted
+        registry:
+          type: string
+
+    Environment:
+      type: object
+      properties:
+        name:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+
+    CreateEnvironmentRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+
+    CreateEnvironmentResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: created
+        environment:
+          type: string
+
+    DeleteEnvironmentResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: deleted
+        environment:
+          type: string
+
+    SetSecretRequest:
+      type: object
+      required: [key]
+      properties:
+        key:
+          type: string
+        value:
+          type: string
+
+    SetSecretResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: saved
+        environment:
+          type: string
+        key:
+          type: string
+
+    DeleteSecretRequest:
+      type: object
+      required: [key]
+      properties:
+        key:
+          type: string
+
+    DeleteSecretResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: deleted
+        environment:
+          type: string
+        key:
+          type: string
+
+    ResourceStatus:
+      type: object
+      properties:
+        total_cpus:
+          type: integer
+          format: int64
+        total_mem_mb:
+          type: integer
+          format: int64
+        dedicated_cpus:
+          type: integer
+          format: int64
+        dedicated_cpus_allocated:
+          type: integer
+          format: int64
+        shared_cpus:
+          type: integer
+          format: int64
+        dedicated_mem_mb:
+          type: integer
+          format: int64
+        dedicated_mem_mb_allocated:
+          type: integer
+          format: int64
+        shared_mem_mb:
+          type: integer
+          format: int64
+        shared_mem_mb_allocated:
+          type: integer
+          format: int64
+        running:
+          type: integer
+        max_containers:
+          type: integer
+
+    ContainerLog:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        action_id:
+          type: integer
+          format: int64
+        container_id:
+          type: string
+        name:
+          type: string
+        image:
+          type: string
+        command:
+          type: string
+        environment:
+          type: string
+        started_at:
+          type: string
+          format: date-time
+        finished_at:
+          type: string
+          format: date-time
+          nullable: true
+        duration_sec:
+          type: number
+          format: double
+          nullable: true
+        exit_code:
+          type: integer
+          nullable: true
+        stdout:
+          type: string
+        stderr:
+          type: string
+
+    ContainerOutput:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        container_id:
+          type: string
+        stdout:
+          type: string
+        stderr:
+          type: string
+
+    Action:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        action:
+          type: string
+        detail:
+          type: string
+        ip:
+          type: string
+        environment:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+
+paths:
+  # ---------------------------------------------------------------------------
+  # Containers
+  # ---------------------------------------------------------------------------
+  /containers/run:
+    post:
+      tags: [Containers]
+      summary: Run a container
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RunRequest"
+      responses:
+        "201":
+          description: Container created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunResponse"
+        "400":
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Conflict (resource limits, image not found, name collision).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /containers:
+    get:
+      tags: [Containers]
+      summary: List running containers
+      parameters:
+        - name: environment
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: List of running containers.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ContainerInfo"
+    delete:
+      tags: [Containers]
+      summary: Delete all containers
+      parameters:
+        - name: environment
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: All matching containers stopped.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteAllContainersResponse"
+
+  /containers/{id}:
+    delete:
+      tags: [Containers]
+      summary: Delete a container by ID or name
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Container ID or launcher name.
+      responses:
+        "200":
+          description: Container stopped.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteContainerResponse"
+        "409":
+          description: Conflict (container not found or not managed).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  # ---------------------------------------------------------------------------
+  # Images
+  # ---------------------------------------------------------------------------
+  /images:
+    get:
+      tags: [Images]
+      summary: List images
+      parameters:
+        - name: environment
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: List of images.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  images:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ImageSummary"
+
+  /images/pull:
+    post:
+      tags: [Images]
+      summary: Pull an image
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PullImageRequest"
+      responses:
+        "200":
+          description: Image pulled.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PullImageResponse"
+        "400":
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /images/revert:
+    post:
+      tags: [Images]
+      summary: Revert an image to its previous version
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RevertImageRequest"
+      responses:
+        "200":
+          description: Image reverted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RevertImageResponse"
+        "400":
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: No previous version to revert to.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /images/tags:
+    get:
+      tags: [Images]
+      summary: List remote tags for an image
+      parameters:
+        - name: image
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: List of tags.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  image:
+                    type: string
+                  tags:
+                    type: array
+                    items:
+                      type: string
+        "400":
+          description: Missing image parameter.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  # ---------------------------------------------------------------------------
+  # Image Polls
+  # ---------------------------------------------------------------------------
+  /images/polls:
+    post:
+      tags: [Image Polls]
+      summary: Create an image poll
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateImagePollRequest"
+      responses:
+        "201":
+          description: Poll created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateImagePollResponse"
+        "400":
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Image must be pulled first or poll already exists.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    get:
+      tags: [Image Polls]
+      summary: List image polls
+      parameters:
+        - name: environment
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: List of polls.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  polls:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ImagePollConfig"
+    put:
+      tags: [Image Polls]
+      summary: Update an image poll interval
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateImagePollRequest"
+      responses:
+        "200":
+          description: Poll updated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UpdateImagePollResponse"
+        "400":
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Poll not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      tags: [Image Polls]
+      summary: Delete an image poll
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeleteImagePollRequest"
+      responses:
+        "200":
+          description: Poll deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteImagePollResponse"
+        "400":
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Poll not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  # ---------------------------------------------------------------------------
+  # Registries
+  # ---------------------------------------------------------------------------
+  /registries:
+    put:
+      tags: [Registries]
+      summary: Set registry credentials
+      description: Credentials are validated against the registry before being stored. Provide username+password, identity_token, or registry_token.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegistryCredentials"
+      responses:
+        "200":
+          description: Credentials saved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SetRegistryResponse"
+        "400":
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Registry authentication failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      tags: [Registries]
+      summary: Delete registry credentials
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeleteRegistryRequest"
+      responses:
+        "200":
+          description: Credentials deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteRegistryResponse"
+        "400":
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    get:
+      tags: [Registries]
+      summary: List configured registries
+      responses:
+        "200":
+          description: List of registry hostnames.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  registries:
+                    type: array
+                    items:
+                      type: string
+
+  # ---------------------------------------------------------------------------
+  # Environments
+  # ---------------------------------------------------------------------------
+  /environments:
+    post:
+      tags: [Environments]
+      summary: Create an environment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateEnvironmentRequest"
+      responses:
+        "201":
+          description: Environment created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateEnvironmentResponse"
+        "400":
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Environment already exists or name is reserved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    get:
+      tags: [Environments]
+      summary: List environments
+      responses:
+        "200":
+          description: List of environments (excludes internal).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  environments:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Environment"
+
+  /environments/{name}:
+    delete:
+      tags: [Environments]
+      summary: Delete an environment
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Environment deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteEnvironmentResponse"
+        "409":
+          description: Cannot delete reserved environment.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  # ---------------------------------------------------------------------------
+  # Environment Secrets
+  # ---------------------------------------------------------------------------
+  /environments/{name}/secrets:
+    put:
+      tags: [Secrets]
+      summary: Set an environment variable
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetSecretRequest"
+      responses:
+        "200":
+          description: Secret saved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SetSecretResponse"
+        "400":
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Cannot modify internal environments.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Environment not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      tags: [Secrets]
+      summary: Delete an environment variable
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeleteSecretRequest"
+      responses:
+        "200":
+          description: Secret deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteSecretResponse"
+        "400":
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "403":
+          description: Cannot modify internal environments.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    get:
+      tags: [Secrets]
+      summary: List secret keys for an environment
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: List of secret key names (values are not returned).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  environment:
+                    type: string
+                  keys:
+                    type: array
+                    items:
+                      type: string
+        "403":
+          description: Cannot access internal environments.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Environment not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  # ---------------------------------------------------------------------------
+  # Status
+  # ---------------------------------------------------------------------------
+  /status:
+    get:
+      tags: [Status]
+      summary: Get resource allocation status
+      responses:
+        "200":
+          description: Current resource allocation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResourceStatus"
+
+  # ---------------------------------------------------------------------------
+  # Logs
+  # ---------------------------------------------------------------------------
+  /logs:
+    get:
+      tags: [Logs]
+      summary: List container logs
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+        - name: environment
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: List of container logs.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ContainerLog"
+
+  /logs/{id}/output:
+    get:
+      tags: [Logs]
+      summary: Get container output (stdout/stderr)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: Container output.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContainerOutput"
+        "400":
+          description: Invalid log ID.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Log not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  # ---------------------------------------------------------------------------
+  # Actions
+  # ---------------------------------------------------------------------------
+  /actions:
+    get:
+      tags: [Actions]
+      summary: List recent actions
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+        - name: environment
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: List of actions.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Action"
