@@ -1077,10 +1077,17 @@ paths:
           schema:
             type: integer
             default: 50
+            maximum: 1000
         - name: environment
           in: query
           schema:
             type: string
+        - name: before
+          in: query
+          description: Return logs with ID less than this value (cursor pagination).
+          schema:
+            type: integer
+            format: int64
       responses:
         "200":
           description: List of container logs.
@@ -1135,10 +1142,17 @@ paths:
           schema:
             type: integer
             default: 50
+            maximum: 1000
         - name: environment
           in: query
           schema:
             type: string
+        - name: before
+          in: query
+          description: Return actions with ID less than this value (cursor pagination).
+          schema:
+            type: integer
+            format: int64
       responses:
         "200":
           description: List of actions.

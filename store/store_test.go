@@ -54,7 +54,7 @@ func TestInsertAndFinish(t *testing.T) {
 		t.Fatalf("FinishLog: %v", err)
 	}
 
-	logs, err := s.RecentLogs(10, "global")
+	logs, err := s.RecentLogs(10, "global", 0)
 	if err != nil {
 		t.Fatalf("RecentLogs: %v", err)
 	}
@@ -91,7 +91,7 @@ func TestRecentLogsOrder(t *testing.T) {
 	s.InsertLog(a, "second", "", "img:2", "cmd2", "global")
 	s.InsertLog(a, "third", "", "img:3", "cmd3", "global")
 
-	logs, err := s.RecentLogs(2, "global")
+	logs, err := s.RecentLogs(2, "global", 0)
 	if err != nil {
 		t.Fatalf("RecentLogs: %v", err)
 	}
@@ -118,7 +118,7 @@ func TestInsertLogWithName(t *testing.T) {
 		t.Fatalf("expected positive ID, got %d", id)
 	}
 
-	logs, err := s.RecentLogs(10, "global")
+	logs, err := s.RecentLogs(10, "global", 0)
 	if err != nil {
 		t.Fatalf("RecentLogs: %v", err)
 	}
@@ -136,7 +136,7 @@ func TestInsertLogWithName(t *testing.T) {
 func TestRecentLogsDefaultLimit(t *testing.T) {
 	s := tempStore(t)
 
-	logs, err := s.RecentLogs(0, "global")
+	logs, err := s.RecentLogs(0, "global", 0)
 	if err != nil {
 		t.Fatalf("RecentLogs: %v", err)
 	}
@@ -155,15 +155,99 @@ func TestRecentLogsEnvironmentFilter(t *testing.T) {
 	s.InsertLog(a, "s2", "", "img", "cmd", "staging")
 
 	// Global returns all
-	all, _ := s.RecentLogs(10, "global")
+	all, _ := s.RecentLogs(10, "global", 0)
 	if len(all) != 3 {
 		t.Errorf("expected 3 logs for global, got %d", len(all))
 	}
 
 	// Staging returns only staging
-	staging, _ := s.RecentLogs(10, "staging")
+	staging, _ := s.RecentLogs(10, "staging", 0)
 	if len(staging) != 2 {
 		t.Errorf("expected 2 logs for staging, got %d", len(staging))
+	}
+}
+
+func TestRecentLogsCursorPagination(t *testing.T) {
+	s := tempStore(t)
+	a := mustAction(t, s, "containers.run")
+
+	s.InsertLog(a, "c1", "", "img", "cmd", "global")
+	s.InsertLog(a, "c2", "", "img", "cmd", "global")
+	s.InsertLog(a, "c3", "", "img", "cmd", "global")
+
+	// Get all, find the middle ID
+	all, _ := s.RecentLogs(10, "global", 0)
+	if len(all) != 3 {
+		t.Fatalf("expected 3, got %d", len(all))
+	}
+	// all[0]=c3, all[1]=c2, all[2]=c1
+	before := all[1].ID // c2's ID
+
+	page, err := s.RecentLogs(10, "global", before)
+	if err != nil {
+		t.Fatalf("RecentLogs with before: %v", err)
+	}
+	if len(page) != 1 {
+		t.Fatalf("expected 1 log before id %d, got %d", before, len(page))
+	}
+	if page[0].ContainerID != "c1" {
+		t.Errorf("expected c1, got %s", page[0].ContainerID)
+	}
+}
+
+func TestRecentLogsMaxLimit(t *testing.T) {
+	s := tempStore(t)
+	a := mustAction(t, s, "containers.run")
+
+	for i := range 5 {
+		s.InsertLog(a, fmt.Sprintf("c%d", i), "", "img", "cmd", "global")
+	}
+
+	// Requesting over 1000 should be capped (we only have 5, so just verify no error)
+	logs, err := s.RecentLogs(9999, "global", 0)
+	if err != nil {
+		t.Fatalf("RecentLogs with large limit: %v", err)
+	}
+	if len(logs) != 5 {
+		t.Errorf("expected 5, got %d", len(logs))
+	}
+}
+
+func TestRecentActionsCursorPagination(t *testing.T) {
+	s := tempStore(t)
+
+	s.InsertAction("a1", "", "1.1.1.1", "global")
+	s.InsertAction("a2", "", "1.1.1.1", "global")
+	s.InsertAction("a3", "", "1.1.1.1", "global")
+
+	all, _ := s.RecentActions(10, "global", 0)
+	before := all[1].ID // a2's ID
+
+	page, err := s.RecentActions(10, "global", before)
+	if err != nil {
+		t.Fatalf("RecentActions with before: %v", err)
+	}
+	if len(page) != 1 {
+		t.Fatalf("expected 1, got %d", len(page))
+	}
+	if page[0].Action != "a1" {
+		t.Errorf("expected a1, got %s", page[0].Action)
+	}
+}
+
+func TestRecentActionsMaxLimit(t *testing.T) {
+	s := tempStore(t)
+
+	for i := range 5 {
+		s.InsertAction(fmt.Sprintf("a%d", i), "", "1.1.1.1", "global")
+	}
+
+	actions, err := s.RecentActions(9999, "global", 0)
+	if err != nil {
+		t.Fatalf("RecentActions with large limit: %v", err)
+	}
+	if len(actions) != 5 {
+		t.Errorf("expected 5, got %d", len(actions))
 	}
 }
 
@@ -424,7 +508,7 @@ func TestInsertActionAndRecentActions(t *testing.T) {
 		t.Fatalf("expected positive ID, got %d", id)
 	}
 
-	actions, err := s.RecentActions(10, "global")
+	actions, err := s.RecentActions(10, "global", 0)
 	if err != nil {
 		t.Fatalf("RecentActions: %v", err)
 	}
@@ -451,13 +535,13 @@ func TestRecentActionsEnvironmentFilter(t *testing.T) {
 	s.InsertAction("a3", "", "1.1.1.1", "staging")
 
 	// Global returns all
-	all, _ := s.RecentActions(10, "global")
+	all, _ := s.RecentActions(10, "global", 0)
 	if len(all) != 3 {
 		t.Errorf("expected 3 actions for global, got %d", len(all))
 	}
 
 	// Staging returns only staging
-	staging, _ := s.RecentActions(10, "staging")
+	staging, _ := s.RecentActions(10, "staging", 0)
 	if len(staging) != 2 {
 		t.Errorf("expected 2 actions for staging, got %d", len(staging))
 	}
@@ -698,7 +782,7 @@ func TestFinishLogByContainerID(t *testing.T) {
 		t.Fatalf("FinishLogByContainerID: %v", err)
 	}
 
-	logs, err := s.RecentLogs(10, "global")
+	logs, err := s.RecentLogs(10, "global", 0)
 	if err != nil {
 		t.Fatalf("RecentLogs: %v", err)
 	}
@@ -727,7 +811,7 @@ func TestRecentLogsIncludesOutput(t *testing.T) {
 	id, _ := s.InsertLog(actionID, "abc", "", "alpine:latest", "cmd", "global")
 	s.SaveContainerOutput(id, "out", "err")
 
-	logs, err := s.RecentLogs(10, "global")
+	logs, err := s.RecentLogs(10, "global", 0)
 	if err != nil {
 		t.Fatalf("RecentLogs: %v", err)
 	}
@@ -760,7 +844,7 @@ func TestPruneOlderThan(t *testing.T) {
 		t.Errorf("expected 1 pruned, got %d", n)
 	}
 
-	logs, _ := s.RecentLogs(10, "global")
+	logs, _ := s.RecentLogs(10, "global", 0)
 	if len(logs) != 1 {
 		t.Fatalf("expected 1 log remaining, got %d", len(logs))
 	}

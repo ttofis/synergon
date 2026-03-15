@@ -226,14 +226,22 @@ func (cl *Client) RemoveSecret(environment, key string) ([]byte, error) {
 
 // --- Logs & Actions ---
 
-func (cl *Client) Logs(limit int, environment string) ([]byte, error) {
-	return cl.do("GET", query("/logs", "limit", strconv.Itoa(limit), "environment", environment), nil)
+func (cl *Client) Logs(limit int, environment string, before int64) ([]byte, error) {
+	var beforeStr string
+	if before > 0 {
+		beforeStr = strconv.FormatInt(before, 10)
+	}
+	return cl.do("GET", query("/logs", "limit", strconv.Itoa(limit), "environment", environment, "before", beforeStr), nil)
 }
 
 func (cl *Client) LogOutput(id int) ([]byte, error) {
 	return cl.do("GET", "/logs/"+strconv.Itoa(id)+"/output", nil)
 }
 
-func (cl *Client) Actions(limit int, environment string) ([]byte, error) {
-	return cl.do("GET", query("/actions", "limit", strconv.Itoa(limit), "environment", environment), nil)
+func (cl *Client) Actions(limit int, environment string, before int64) ([]byte, error) {
+	var beforeStr string
+	if before > 0 {
+		beforeStr = strconv.FormatInt(before, 10)
+	}
+	return cl.do("GET", query("/actions", "limit", strconv.Itoa(limit), "environment", environment, "before", beforeStr), nil)
 }

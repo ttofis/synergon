@@ -12,11 +12,12 @@ func logsCommand() *cli.Command {
 		Name:  "logs",
 		Usage: "View container execution logs",
 		Flags: []cli.Flag{
-			&cli.IntFlag{Name: "limit", Aliases: []string{"n"}, Value: 50, Usage: "Max number of logs"},
+			&cli.IntFlag{Name: "limit", Aliases: []string{"n"}, Value: 50, Usage: "Max number of logs (max 1000)"},
 			&cli.StringFlag{Name: "environment", Aliases: []string{"e"}, Usage: "Filter by environment"},
+			&cli.Int64Flag{Name: "before", Usage: "Return logs before this ID (cursor pagination)"},
 		},
 		Action: func(c *cli.Context) error {
-			data, err := clientFromCtx(c).Logs(c.Int("limit"), c.String("environment"))
+			data, err := clientFromCtx(c).Logs(c.Int("limit"), c.String("environment"), c.Int64("before"))
 			if err != nil {
 				return err
 			}

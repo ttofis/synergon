@@ -18,7 +18,7 @@ func status(mgr *docker.Manager, s *store.Store) echo.HandlerFunc {
 	}
 }
 
-// GET /logs?limit=50&environment=
+// GET /logs?limit=50&environment=&before=
 func logs(s *store.Store) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		env := c.QueryParam("environment")
@@ -30,7 +30,13 @@ func logs(s *store.Store) echo.HandlerFunc {
 				limit = n
 			}
 		}
-		entries, err := s.RecentLogs(limit, env)
+		var before int64
+		if v := c.QueryParam("before"); v != "" {
+			if n, err := strconv.ParseInt(v, 10, 64); err == nil && n > 0 {
+				before = n
+			}
+		}
+		entries, err := s.RecentLogs(limit, env, before)
 		if err != nil {
 			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		}
@@ -53,7 +59,7 @@ func logOutput(s *store.Store) echo.HandlerFunc {
 	}
 }
 
-// GET /actions?limit=50&environment=
+// GET /actions?limit=50&environment=&before=
 func actions(s *store.Store) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		env := c.QueryParam("environment")
@@ -63,7 +69,13 @@ func actions(s *store.Store) echo.HandlerFunc {
 				limit = n
 			}
 		}
-		entries, err := s.RecentActions(limit, env)
+		var before int64
+		if v := c.QueryParam("before"); v != "" {
+			if n, err := strconv.ParseInt(v, 10, 64); err == nil && n > 0 {
+				before = n
+			}
+		}
+		entries, err := s.RecentActions(limit, env, before)
 		if err != nil {
 			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		}

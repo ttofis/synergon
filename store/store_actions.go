@@ -10,6 +10,7 @@ type Action struct {
 	Environment string    `json:"environment"`
 	CreatedAt   time.Time `json:"created_at"`
 }
+
 // ---------------------------------------------------------------------------
 // Actions
 // ---------------------------------------------------------------------------
@@ -31,20 +32,35 @@ func (s *Store) InsertAction(action, detail, ip, environment string) (int64, err
 
 // RecentActions returns the last N actions (newest first).
 // If environment is "global" or empty, returns actions from all environments.
-func (s *Store) RecentActions(limit int, environment string) ([]Action, error) {
+// If before > 0, only returns actions with id < before (cursor pagination).
+func (s *Store) RecentActions(limit int, environment string, before int64) ([]Action, error) {
 	if limit <= 0 {
 		limit = 50
 	}
-
-	var query string
-	var args []any
-	if environment == "" || environment == "global" {
-		query = `SELECT id, action, detail, ip, environment, created_at FROM actions ORDER BY id DESC LIMIT ?`
-		args = []any{limit}
-	} else {
-		query = `SELECT id, action, detail, ip, environment, created_at FROM actions WHERE environment = ? ORDER BY id DESC LIMIT ?`
-		args = []any{environment, limit}
+	if limit > 1000 {
+		limit = 1000
 	}
+
+	var conditions []string
+	var args []any
+	if environment != "" && environment != "global" {
+		conditions = append(conditions, "environment = ?")
+		args = append(args, environment)
+	}
+	if before > 0 {
+		conditions = append(conditions, "id < ?")
+		args = append(args, before)
+	}
+
+	query := `SELECT id, action, detail, ip, environment, created_at FROM actions`
+	if len(conditions) > 0 {
+		query += " WHERE " + conditions[0]
+		for _, c := range conditions[1:] {
+			query += " AND " + c
+		}
+	}
+	query += " ORDER BY id DESC LIMIT ?"
+	args = append(args, limit)
 
 	rows, err := s.db.Query(query, args...)
 	if err != nil {

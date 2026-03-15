@@ -293,9 +293,24 @@ func TestClient_Logs(t *testing.T) {
 		w.Write([]byte(`[]`))
 	})
 
-	_, err := cl.Logs(10, "")
+	_, err := cl.Logs(10, "", 0)
 	if err != nil {
 		t.Fatalf("Logs: %v", err)
+	}
+}
+
+func TestClient_LogsWithBefore(t *testing.T) {
+	cl := testServer(t, func(w http.ResponseWriter, r *http.Request) {
+		assertRequest(t, r, "GET", "/logs")
+		if r.URL.Query().Get("before") != "42" {
+			t.Errorf("expected before=42, got %q", r.URL.Query().Get("before"))
+		}
+		w.Write([]byte(`[]`))
+	})
+
+	_, err := cl.Logs(50, "", 42)
+	if err != nil {
+		t.Fatalf("Logs with before: %v", err)
 	}
 }
 
@@ -325,9 +340,24 @@ func TestClient_Actions(t *testing.T) {
 		w.Write([]byte(`[]`))
 	})
 
-	_, err := cl.Actions(50, "prod")
+	_, err := cl.Actions(50, "prod", 0)
 	if err != nil {
 		t.Fatalf("Actions: %v", err)
+	}
+}
+
+func TestClient_ActionsWithBefore(t *testing.T) {
+	cl := testServer(t, func(w http.ResponseWriter, r *http.Request) {
+		assertRequest(t, r, "GET", "/actions")
+		if r.URL.Query().Get("before") != "99" {
+			t.Errorf("expected before=99, got %q", r.URL.Query().Get("before"))
+		}
+		w.Write([]byte(`[]`))
+	})
+
+	_, err := cl.Actions(50, "", 99)
+	if err != nil {
+		t.Fatalf("Actions with before: %v", err)
 	}
 }
 

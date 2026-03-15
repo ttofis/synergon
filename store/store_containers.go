@@ -25,6 +25,7 @@ type ContainerOutput struct {
 	Stdout      string `json:"stdout"`
 	Stderr      string `json:"stderr"`
 }
+
 // ---------------------------------------------------------------------------
 // Container logs
 // ---------------------------------------------------------------------------
@@ -85,22 +86,36 @@ func (s *Store) GetLogOutput(id int64) (*ContainerOutput, error) {
 
 // RecentLogs returns the last N container logs (newest first).
 // If environment is "global" or empty, returns logs from all environments.
-func (s *Store) RecentLogs(limit int, environment string) ([]ContainerLog, error) {
+// If before > 0, only returns logs with id < before (cursor pagination).
+func (s *Store) RecentLogs(limit int, environment string, before int64) ([]ContainerLog, error) {
 	if limit <= 0 {
 		limit = 50
 	}
-
-	var query string
-	var args []any
-	if environment == "" || environment == "global" {
-		query = `SELECT id, action_id, container_id, name, image, command, environment, started_at, finished_at, duration_sec, exit_code, stdout, stderr
-		         FROM container_logs ORDER BY id DESC LIMIT ?`
-		args = []any{limit}
-	} else {
-		query = `SELECT id, action_id, container_id, name, image, command, environment, started_at, finished_at, duration_sec, exit_code, stdout, stderr
-		         FROM container_logs WHERE environment = ? ORDER BY id DESC LIMIT ?`
-		args = []any{environment, limit}
+	if limit > 1000 {
+		limit = 1000
 	}
+
+	var conditions []string
+	var args []any
+	if environment != "" && environment != "global" {
+		conditions = append(conditions, "environment = ?")
+		args = append(args, environment)
+	}
+	if before > 0 {
+		conditions = append(conditions, "id < ?")
+		args = append(args, before)
+	}
+
+	query := `SELECT id, action_id, container_id, name, image, command, environment, started_at, finished_at, duration_sec, exit_code, stdout, stderr
+	          FROM container_logs`
+	if len(conditions) > 0 {
+		query += " WHERE " + conditions[0]
+		for _, c := range conditions[1:] {
+			query += " AND " + c
+		}
+	}
+	query += " ORDER BY id DESC LIMIT ?"
+	args = append(args, limit)
 
 	rows, err := s.db.Query(query, args...)
 	if err != nil {

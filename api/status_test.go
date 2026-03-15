@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -93,6 +94,71 @@ func TestLogsHandlerEnvironmentFilter(t *testing.T) {
 	json.Unmarshal(rec.Body.Bytes(), &result)
 	if len(result) != 1 {
 		t.Errorf("expected 1 staging log, got %d", len(result))
+	}
+}
+
+func TestLogsHandlerWithBefore(t *testing.T) {
+	s := tempStore(t)
+	e := echo.New()
+
+	actionID, _ := s.InsertAction("containers.run", "alpine", "127.0.0.1", "global")
+	s.InsertLog(actionID, "ctr-1", "", "alpine:latest", "cmd1", "global")
+	s.InsertLog(actionID, "ctr-2", "", "alpine:latest", "cmd2", "global")
+	s.InsertLog(actionID, "ctr-3", "", "alpine:latest", "cmd3", "global")
+
+	handler := logs(s)
+
+	// Get all to find a cursor
+	req := httptest.NewRequest(http.MethodGet, "/logs", nil)
+	rec := httptest.NewRecorder()
+	c := e.NewContext(req, rec)
+	handler(c)
+
+	var all []store.ContainerLog
+	json.Unmarshal(rec.Body.Bytes(), &all)
+	// all[0]=ctr-3, all[1]=ctr-2, all[2]=ctr-1
+	before := all[1].ID // ctr-2's ID
+
+	req = httptest.NewRequest(http.MethodGet, fmt.Sprintf("/logs?before=%d", before), nil)
+	rec = httptest.NewRecorder()
+	c = e.NewContext(req, rec)
+	handler(c)
+
+	var page []store.ContainerLog
+	json.Unmarshal(rec.Body.Bytes(), &page)
+	if len(page) != 1 {
+		t.Errorf("expected 1 log before cursor, got %d", len(page))
+	}
+}
+
+func TestActionsHandlerWithBefore(t *testing.T) {
+	s := tempStore(t)
+	e := echo.New()
+
+	s.InsertAction("a1", "", "1.1.1.1", "global")
+	s.InsertAction("a2", "", "1.1.1.1", "global")
+	s.InsertAction("a3", "", "1.1.1.1", "global")
+
+	handler := actions(s)
+
+	req := httptest.NewRequest(http.MethodGet, "/actions", nil)
+	rec := httptest.NewRecorder()
+	c := e.NewContext(req, rec)
+	handler(c)
+
+	var all []store.Action
+	json.Unmarshal(rec.Body.Bytes(), &all)
+	before := all[1].ID
+
+	req = httptest.NewRequest(http.MethodGet, fmt.Sprintf("/actions?before=%d", before), nil)
+	rec = httptest.NewRecorder()
+	c = e.NewContext(req, rec)
+	handler(c)
+
+	var page []store.Action
+	json.Unmarshal(rec.Body.Bytes(), &page)
+	if len(page) != 1 {
+		t.Errorf("expected 1 action before cursor, got %d", len(page))
 	}
 }
 
