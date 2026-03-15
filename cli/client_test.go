@@ -76,6 +76,37 @@ func TestClient_RunContainer(t *testing.T) {
 	}
 }
 
+func TestClient_RunContainerWithName(t *testing.T) {
+	cl := testServer(t, func(w http.ResponseWriter, r *http.Request) {
+		assertRequest(t, r, "POST", "/containers/run")
+		var body RunContainerRequest
+		json.NewDecoder(r.Body).Decode(&body)
+		if body.Name != "my-worker" {
+			t.Errorf("got name=%q, want my-worker", body.Name)
+		}
+		if body.Image != "alpine" {
+			t.Errorf("got image=%q, want alpine", body.Image)
+		}
+		w.WriteHeader(201)
+		w.Write([]byte(`{"container_id":"abc123","log_id":1}`))
+	})
+
+	data, err := cl.RunContainer(RunContainerRequest{
+		Image:    "alpine",
+		Name:     "my-worker",
+		MemoryMB: 512,
+		CPUs:     1,
+	})
+	if err != nil {
+		t.Fatalf("RunContainer with name: %v", err)
+	}
+	var result map[string]any
+	json.Unmarshal(data, &result)
+	if result["container_id"] != "abc123" {
+		t.Errorf("got container_id=%v", result["container_id"])
+	}
+}
+
 func TestClient_RemoveContainer(t *testing.T) {
 	cl := testServer(t, func(w http.ResponseWriter, r *http.Request) {
 		assertRequest(t, r, "DELETE", "/containers/abc123")

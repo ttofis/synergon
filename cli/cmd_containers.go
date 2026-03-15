@@ -33,16 +33,18 @@ func containersCommand() *cli.Command {
 				Usage: "Run a new container",
 				Flags: []cli.Flag{
 					&cli.StringFlag{Name: "image", Aliases: []string{"i"}, Required: true, Usage: "Container image"},
-					&cli.StringSliceFlag{Name: "command", Aliases: []string{"cmd"}, Usage: "Command to run (repeatable)"},
+					&cli.StringFlag{Name: "name", Aliases: []string{"n"}, Usage: "Container name (must be unique among running containers)"},
 					&cli.StringFlag{Name: "environment", Aliases: []string{"e"}, Usage: "Environment name"},
 					&cli.IntFlag{Name: "timeout", Usage: "Timeout in seconds (0 = none)"},
 					&cli.Int64Flag{Name: "memory", Aliases: []string{"m"}, Required: true, Usage: "Memory in MB"},
 					&cli.Int64Flag{Name: "cpus", Required: true, Usage: "Number of CPUs"},
 				},
+				ArgsUsage: "[-- command ...]",
 				Action: func(c *cli.Context) error {
 					data, err := clientFromCtx(c).RunContainer(RunContainerRequest{
 						Image:       c.String("image"),
-						Command:     c.StringSlice("command"),
+						Command:     c.Args().Slice(),
+						Name:        c.String("name"),
 						Environment: c.String("environment"),
 						TimeoutSec:  c.Int("timeout"),
 						MemoryMB:    c.Int64("memory"),
@@ -58,11 +60,11 @@ func containersCommand() *cli.Command {
 			{
 				Name:    "remove",
 				Aliases: []string{"rm"},
-				Usage:   "Remove a container by ID",
+				Usage:   "Remove a container by ID or name",
 				Action: func(c *cli.Context) error {
 					id := c.Args().First()
 					if id == "" {
-						return fmt.Errorf("container ID required")
+						return fmt.Errorf("container ID or name required")
 					}
 					data, err := clientFromCtx(c).RemoveContainer(id)
 					if err != nil {

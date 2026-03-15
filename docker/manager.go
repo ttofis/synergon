@@ -28,6 +28,7 @@ import (
 type RunRequest struct {
 	Image       string   `json:"image"`
 	Command     []string `json:"command"`
+	Name        string   `json:"name"`        // optional user-defined name
 	Environment string   `json:"environment"` // default: "global"
 	TimeoutSec  int      `json:"timeout_sec"` // 0 = no timeout
 	MemoryMB    int64    `json:"memory_mb"`   // required
@@ -45,6 +46,7 @@ type RunResponse struct {
 // ContainerInfo is returned when listing running containers.
 type ContainerInfo struct {
 	ContainerID string `json:"container_id"`
+	Name        string `json:"name,omitempty"`
 	Image       string `json:"image"`
 	Command     string `json:"command"`
 	State       string `json:"state"`
@@ -151,6 +153,15 @@ func (m *Manager) Run(ctx context.Context, req RunRequest) (*RunResponse, error)
 		return nil, fmt.Errorf("image %q has not been pulled through the API — pull it first", req.Image)
 	}
 
+	// Check for name conflicts with running containers
+	if req.Name != "" {
+		if conflict, err := m.isNameInUse(ctx, req.Name); err != nil {
+			return nil, fmt.Errorf("checking container name: %w", err)
+		} else if conflict {
+			return nil, fmt.Errorf("a container with name %q is already running", req.Name)
+		}
+	}
+
 	m.mu.Lock()
 
 	if m.cfg.MaxContainers > 0 && m.runningCount >= m.cfg.MaxContainers {
@@ -200,18 +211,23 @@ func (m *Manager) Run(ctx context.Context, req RunRequest) (*RunResponse, error)
 	nanoCPUs := req.CPUs * 1e9
 	memBytes := req.MemoryMB * 1024 * 1024
 
+	labels := map[string]string{
+		"managed-by":           "launcher",
+		"launcher.environment": req.Environment,
+		"launcher.timeout-sec": strconv.Itoa(req.TimeoutSec),
+		"launcher.memory-mb":   strconv.FormatInt(req.MemoryMB, 10),
+		"launcher.cpus":        strconv.FormatInt(req.CPUs, 10),
+		"launcher.pool":        req.Pool,
+	}
+	if req.Name != "" {
+		labels["launcher.name"] = req.Name
+	}
+
 	containerCfg := &container.Config{
-		Image: req.Image,
-		Cmd:   req.Command,
-		Env:   envVars,
-		Labels: map[string]string{
-			"managed-by":           "launcher",
-			"launcher.environment": req.Environment,
-			"launcher.timeout-sec": strconv.Itoa(req.TimeoutSec),
-			"launcher.memory-mb":   strconv.FormatInt(req.MemoryMB, 10),
-			"launcher.cpus":        strconv.FormatInt(req.CPUs, 10),
-			"launcher.pool":        req.Pool,
-		},
+		Image:  req.Image,
+		Cmd:    req.Command,
+		Env:    envVars,
+		Labels: labels,
 	}
 	hostCfg := &container.HostConfig{
 		Resources: container.Resources{
@@ -221,7 +237,7 @@ func (m *Manager) Run(ctx context.Context, req RunRequest) (*RunResponse, error)
 		AutoRemove: true,
 	}
 
-	resp, err := m.cli.ContainerCreate(ctx, containerCfg, hostCfg, nil, nil, "")
+	resp, err := m.cli.ContainerCreate(ctx, containerCfg, hostCfg, nil, nil, req.Name)
 	if err != nil {
 		m.releaseResources(req)
 		return nil, fmt.Errorf("create container: %w", err)
@@ -233,7 +249,7 @@ func (m *Manager) Run(ctx context.Context, req RunRequest) (*RunResponse, error)
 	}
 
 	cmdStr := fmt.Sprintf("%v", req.Command)
-	logID, err := m.store.InsertLog(req.ActionID, resp.ID, req.Image, cmdStr, req.Environment)
+	logID, err := m.store.InsertLog(req.ActionID, resp.ID, req.Name, req.Image, cmdStr, req.Environment)
 	if err != nil {
 		slog.Error("failed to insert log", "container", resp.ID[:12], "error", err)
 	}
@@ -350,6 +366,7 @@ func (m *Manager) ListRunning(ctx context.Context, environment string) ([]Contai
 	for _, c := range containers {
 		out = append(out, ContainerInfo{
 			ContainerID: c.ID,
+			Name:        c.Labels["launcher.name"],
 			Image:       c.Image,
 			Command:     c.Command,
 			State:       c.State,
@@ -526,6 +543,7 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 
 		req := RunRequest{
 			Image:       c.Image,
+			Name:        labels["launcher.name"],
 			Environment: env,
 			MemoryMB:    memMB,
 			CPUs:        cpus,
@@ -572,14 +590,12 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 	return nil
 }
 
-// Delete stops and removes a single launcher-managed container by ID.
-func (m *Manager) Delete(ctx context.Context, id string) error {
-	inspect, err := m.cli.ContainerInspect(ctx, id)
+// Delete stops and removes a single launcher-managed container by ID or name.
+func (m *Manager) Delete(ctx context.Context, idOrName string) error {
+	// Try to resolve as a name first
+	id, err := m.resolveContainer(ctx, idOrName)
 	if err != nil {
-		return fmt.Errorf("container not found: %w", err)
-	}
-	if inspect.Config.Labels["managed-by"] != "launcher" {
-		return fmt.Errorf("container %s is not managed by launcher", id[:12])
+		return err
 	}
 
 	timeout := 10
@@ -589,6 +605,49 @@ func (m *Manager) Delete(ctx context.Context, id string) error {
 	}
 
 	return nil
+}
+
+// resolveContainer resolves an ID or name to a container ID, verifying it's
+// managed by launcher.
+func (m *Manager) resolveContainer(ctx context.Context, idOrName string) (string, error) {
+	// First try direct lookup (works for IDs and Docker container names)
+	inspect, err := m.cli.ContainerInspect(ctx, idOrName)
+	if err == nil {
+		if inspect.Config.Labels["managed-by"] != "launcher" {
+			return "", fmt.Errorf("container %s is not managed by launcher", idOrName)
+		}
+		return inspect.ID, nil
+	}
+
+	// Fall back to searching by launcher.name label
+	f := filters.NewArgs()
+	f.Add("label", "managed-by=launcher")
+	f.Add("label", "launcher.name="+idOrName)
+	f.Add("status", "running")
+
+	containers, listErr := m.cli.ContainerList(ctx, container.ListOptions{Filters: f})
+	if listErr != nil {
+		return "", fmt.Errorf("container not found: %w", err)
+	}
+	if len(containers) == 0 {
+		return "", fmt.Errorf("container not found: %w", err)
+	}
+
+	return containers[0].ID, nil
+}
+
+// isNameInUse checks if any running launcher-managed container has the given name.
+func (m *Manager) isNameInUse(ctx context.Context, name string) (bool, error) {
+	f := filters.NewArgs()
+	f.Add("label", "managed-by=launcher")
+	f.Add("label", "launcher.name="+name)
+	f.Add("status", "running")
+
+	containers, err := m.cli.ContainerList(ctx, container.ListOptions{Filters: f})
+	if err != nil {
+		return false, err
+	}
+	return len(containers) > 0, nil
 }
 
 // DeleteAll stops and removes all launcher-managed containers.

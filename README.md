@@ -101,6 +101,71 @@ DEDICATED_MEM_MB=8192  SHARED_MEM_MB=8192
 
 When launching a container, specify `"pool": "shared"` in the request body to use the shared pool. Default is `"dedicated"`.
 
+## CLI
+
+### Install
+
+```bash
+go install ./cli
+```
+
+This installs the `launcher` binary to your `$GOBIN` (usually `~/go/bin`).
+
+### Configure
+
+Store your connection settings so you don't need to pass them every time:
+
+```bash
+launcher auth set --host http://localhost:8080 --token $TOKEN
+launcher auth show
+```
+
+You can also use environment variables (`LAUNCHER_HOST`, `LAUNCHER_TOKEN`) or flags (`--host`, `--token`) per-command.
+
+### Usage
+
+```bash
+# Server status
+launcher status
+
+# Run a container
+launcher containers run --image alpine:latest --memory 256 --cpus 1 -- echo hello
+
+# List running containers
+launcher containers list
+
+# Remove a container
+launcher containers rm <container-id>
+
+# Pull an image
+launcher images pull --image alpine:latest
+
+# List image tags
+launcher images tags --image alpine
+
+# Manage environments
+launcher environments list
+launcher environments create --name staging
+launcher environments rm staging
+
+# Manage secrets within an environment
+launcher secrets list --environment staging
+launcher secrets set --environment staging --key DB_HOST --value db.internal
+
+# Manage private registries
+launcher registries list
+launcher registries add --host ghcr.io --username user --password token
+launcher registries rm --host ghcr.io
+
+# Set up image polling
+launcher images polls list
+launcher images polls create --image myapp:latest --interval 300
+
+# View logs
+launcher logs --limit 20
+launcher actions --limit 10
+```
+
 ## Architecture
 
 ```

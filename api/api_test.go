@@ -115,8 +115,8 @@ func TestLogsHandler(t *testing.T) {
 	e := echo.New()
 
 	actionID, _ := s.InsertAction("containers.run", "alpine", "127.0.0.1", "global")
-	s.InsertLog(actionID, "ctr-111", "alpine:latest", "[echo hi]", "global")
-	s.InsertLog(actionID, "ctr-222", "alpine:latest", "[echo bye]", "global")
+	s.InsertLog(actionID, "ctr-111", "", "alpine:latest", "[echo hi]", "global")
+	s.InsertLog(actionID, "ctr-222", "", "alpine:latest", "[echo bye]", "global")
 
 	handler := logs(s)
 
@@ -148,9 +148,9 @@ func TestLogsHandlerWithLimit(t *testing.T) {
 	e := echo.New()
 
 	actionID, _ := s.InsertAction("containers.run", "alpine", "127.0.0.1", "global")
-	s.InsertLog(actionID, "ctr-1", "alpine:latest", "cmd1", "global")
-	s.InsertLog(actionID, "ctr-2", "alpine:latest", "cmd2", "global")
-	s.InsertLog(actionID, "ctr-3", "alpine:latest", "cmd3", "global")
+	s.InsertLog(actionID, "ctr-1", "", "alpine:latest", "cmd1", "global")
+	s.InsertLog(actionID, "ctr-2", "", "alpine:latest", "cmd2", "global")
+	s.InsertLog(actionID, "ctr-3", "", "alpine:latest", "cmd3", "global")
 
 	handler := logs(s)
 
@@ -173,8 +173,8 @@ func TestLogsHandlerEnvironmentFilter(t *testing.T) {
 	e := echo.New()
 
 	a, _ := s.InsertAction("containers.run", "", "127.0.0.1", "global")
-	s.InsertLog(a, "g1", "img", "cmd", "global")
-	s.InsertLog(a, "s1", "img", "cmd", "staging")
+	s.InsertLog(a, "g1", "", "img", "cmd", "global")
+	s.InsertLog(a, "s1", "", "img", "cmd", "staging")
 
 	handler := logs(s)
 

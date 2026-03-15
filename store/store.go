@@ -34,6 +34,7 @@ type ContainerLog struct {
 	ID          int64      `json:"id"`
 	ActionID    int64      `json:"action_id"`
 	ContainerID string     `json:"container_id"`
+	Name        string     `json:"name,omitempty"`
 	Image       string     `json:"image"`
 	Command     string     `json:"command"`
 	Environment string     `json:"environment"`
@@ -208,13 +209,13 @@ func (s *Store) RecentActions(limit int, environment string) ([]Action, error) {
 // Container logs
 // ---------------------------------------------------------------------------
 
-func (s *Store) InsertLog(actionID int64, containerID, image, command, environment string) (int64, error) {
+func (s *Store) InsertLog(actionID int64, containerID, name, image, command, environment string) (int64, error) {
 	if environment == "" {
 		environment = "global"
 	}
 	res, err := s.db.Exec(
-		`INSERT INTO container_logs (action_id, container_id, image, command, environment, started_at) VALUES (?, ?, ?, ?, ?, ?)`,
-		actionID, containerID, image, command, environment, time.Now().UTC(),
+		`INSERT INTO container_logs (action_id, container_id, name, image, command, environment, started_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		actionID, containerID, name, image, command, environment, time.Now().UTC(),
 	)
 	if err != nil {
 		return 0, err
@@ -240,11 +241,11 @@ func (s *Store) RecentLogs(limit int, environment string) ([]ContainerLog, error
 	var query string
 	var args []any
 	if environment == "" || environment == "global" {
-		query = `SELECT id, action_id, container_id, image, command, environment, started_at, finished_at, duration_sec, exit_code
+		query = `SELECT id, action_id, container_id, name, image, command, environment, started_at, finished_at, duration_sec, exit_code
 		         FROM container_logs ORDER BY id DESC LIMIT ?`
 		args = []any{limit}
 	} else {
-		query = `SELECT id, action_id, container_id, image, command, environment, started_at, finished_at, duration_sec, exit_code
+		query = `SELECT id, action_id, container_id, name, image, command, environment, started_at, finished_at, duration_sec, exit_code
 		         FROM container_logs WHERE environment = ? ORDER BY id DESC LIMIT ?`
 		args = []any{environment, limit}
 	}
@@ -258,7 +259,7 @@ func (s *Store) RecentLogs(limit int, environment string) ([]ContainerLog, error
 	var logs []ContainerLog
 	for rows.Next() {
 		var l ContainerLog
-		if err := rows.Scan(&l.ID, &l.ActionID, &l.ContainerID, &l.Image, &l.Command,
+		if err := rows.Scan(&l.ID, &l.ActionID, &l.ContainerID, &l.Name, &l.Image, &l.Command,
 			&l.Environment, &l.StartedAt, &l.FinishedAt, &l.DurationSec, &l.ExitCode); err != nil {
 			return nil, err
 		}

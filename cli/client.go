@@ -107,6 +107,7 @@ func (cl *Client) Status() ([]byte, error) {
 type RunContainerRequest struct {
 	Image       string   `json:"image"`
 	Command     []string `json:"command,omitempty"`
+	Name        string   `json:"name,omitempty"`
 	Environment string   `json:"environment,omitempty"`
 	TimeoutSec  int      `json:"timeout_sec,omitempty"`
 	MemoryMB    int64    `json:"memory_mb"`

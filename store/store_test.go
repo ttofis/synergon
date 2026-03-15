@@ -41,7 +41,7 @@ func TestInsertAndFinish(t *testing.T) {
 	s := tempStore(t)
 	actionID := mustAction(t, s, "containers.run")
 
-	id, err := s.InsertLog(actionID, "abc123", "alpine:latest", "[echo hello]", "global")
+	id, err := s.InsertLog(actionID, "abc123", "", "alpine:latest", "[echo hello]", "global")
 	if err != nil {
 		t.Fatalf("InsertLog: %v", err)
 	}
@@ -87,9 +87,9 @@ func TestRecentLogsOrder(t *testing.T) {
 	s := tempStore(t)
 	a := mustAction(t, s, "containers.run")
 
-	s.InsertLog(a, "first", "img:1", "cmd1", "global")
-	s.InsertLog(a, "second", "img:2", "cmd2", "global")
-	s.InsertLog(a, "third", "img:3", "cmd3", "global")
+	s.InsertLog(a, "first", "", "img:1", "cmd1", "global")
+	s.InsertLog(a, "second", "", "img:2", "cmd2", "global")
+	s.InsertLog(a, "third", "", "img:3", "cmd3", "global")
 
 	logs, err := s.RecentLogs(2, "global")
 	if err != nil {
@@ -103,6 +103,33 @@ func TestRecentLogsOrder(t *testing.T) {
 	}
 	if logs[1].ContainerID != "second" {
 		t.Errorf("expected second next, got %s", logs[1].ContainerID)
+	}
+}
+
+func TestInsertLogWithName(t *testing.T) {
+	s := tempStore(t)
+	actionID := mustAction(t, s, "containers.run")
+
+	id, err := s.InsertLog(actionID, "def456", "my-worker", "alpine:latest", "[echo hello]", "global")
+	if err != nil {
+		t.Fatalf("InsertLog with name: %v", err)
+	}
+	if id <= 0 {
+		t.Fatalf("expected positive ID, got %d", id)
+	}
+
+	logs, err := s.RecentLogs(10, "global")
+	if err != nil {
+		t.Fatalf("RecentLogs: %v", err)
+	}
+	if len(logs) != 1 {
+		t.Fatalf("expected 1 log, got %d", len(logs))
+	}
+	if logs[0].Name != "my-worker" {
+		t.Errorf("expected name my-worker, got %s", logs[0].Name)
+	}
+	if logs[0].ContainerID != "def456" {
+		t.Errorf("expected container_id def456, got %s", logs[0].ContainerID)
 	}
 }
 
@@ -123,9 +150,9 @@ func TestRecentLogsEnvironmentFilter(t *testing.T) {
 	s.CreateEnvironment("staging")
 	a := mustAction(t, s, "containers.run")
 
-	s.InsertLog(a, "g1", "img", "cmd", "global")
-	s.InsertLog(a, "s1", "img", "cmd", "staging")
-	s.InsertLog(a, "s2", "img", "cmd", "staging")
+	s.InsertLog(a, "g1", "", "img", "cmd", "global")
+	s.InsertLog(a, "s1", "", "img", "cmd", "staging")
+	s.InsertLog(a, "s2", "", "img", "cmd", "staging")
 
 	// Global returns all
 	all, _ := s.RecentLogs(10, "global")
@@ -602,10 +629,10 @@ func TestPruneOlderThan(t *testing.T) {
 	s := tempStore(t)
 	a := mustAction(t, s, "containers.run")
 
-	id, _ := s.InsertLog(a, "old-container", "alpine:latest", "echo hi", "global")
+	id, _ := s.InsertLog(a, "old-container", "", "alpine:latest", "echo hi", "global")
 	s.db.Exec(`UPDATE container_logs SET started_at = datetime('now', '-10 days') WHERE id = ?`, id)
 
-	s.InsertLog(a, "new-container", "alpine:latest", "echo hi", "global")
+	s.InsertLog(a, "new-container", "", "alpine:latest", "echo hi", "global")
 
 	n, err := s.PruneOlderThan(7 * 24 * time.Hour)
 	if err != nil {

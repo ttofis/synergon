@@ -133,16 +133,16 @@ func listContainers(mgr *docker.Manager, s *store.Store) echo.HandlerFunc {
 	}
 }
 
-// DELETE /containers/:id
+// DELETE /containers/:id — accepts container ID or name
 func deleteContainer(mgr *docker.Manager, s *store.Store) echo.HandlerFunc {
 	return func(c echo.Context) error {
-		id := c.Param("id")
-		recordAction(s, c, "containers.delete", id, "")
+		idOrName := c.Param("id")
+		recordAction(s, c, "containers.delete", idOrName, "")
 
-		if err := mgr.Delete(c.Request().Context(), id); err != nil {
+		if err := mgr.Delete(c.Request().Context(), idOrName); err != nil {
 			return c.JSON(http.StatusConflict, map[string]string{"error": err.Error()})
 		}
-		return c.JSON(http.StatusOK, map[string]string{"status": "stopped", "container_id": id})
+		return c.JSON(http.StatusOK, map[string]string{"status": "stopped", "container_id": idOrName})
 	}
 }
 
