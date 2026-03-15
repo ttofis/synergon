@@ -12,6 +12,7 @@ import (
 	"launcher/api"
 	"launcher/config"
 	"launcher/docker"
+	"launcher/secrets"
 	"launcher/store"
 )
 
@@ -47,7 +48,13 @@ func main() {
 	}
 	defer s.Close()
 
-	mgr, err := docker.NewManager(cfg, s)
+	sec, err := secrets.New(s.DB(), cfg.EncryptionKey)
+	if err != nil {
+		slog.Error("secrets engine failed", "error", err)
+		os.Exit(1)
+	}
+
+	mgr, err := docker.NewManager(cfg, s, sec)
 	if err != nil {
 		slog.Error("docker failed", "error", err)
 		os.Exit(1)
@@ -64,7 +71,7 @@ func main() {
 	defer pruneCancel()
 	s.StartPruneLoop(pruneCtx, 1*time.Hour, 7*24*time.Hour)
 
-	e := api.New(cfg, mgr, s)
+	e := api.New(cfg, mgr, s, sec)
 
 	// Start server in goroutine
 	go func() {

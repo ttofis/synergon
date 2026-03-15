@@ -1,6 +1,7 @@
 package store
 
 import (
+	"fmt"
 	"os"
 	"testing"
 	"time"
@@ -107,6 +108,158 @@ func TestRecentLogsDefaultLimit(t *testing.T) {
 	}
 	if logs != nil {
 		t.Errorf("expected nil, got %v", logs)
+	}
+}
+
+func TestRecordImagePull(t *testing.T) {
+	s := tempStore(t)
+
+	// Record a pull
+	err := s.RecordImagePull("alpine:latest", "sha256:aaa", 7)
+	if err != nil {
+		t.Fatalf("RecordImagePull: %v", err)
+	}
+
+	// Verify it's recorded
+	pulls, err := s.ImagePullHistory("alpine:latest", 10)
+	if err != nil {
+		t.Fatalf("ImagePullHistory: %v", err)
+	}
+	if len(pulls) != 1 {
+		t.Fatalf("expected 1 pull, got %d", len(pulls))
+	}
+	if pulls[0].Image != "alpine:latest" {
+		t.Errorf("expected alpine:latest, got %s", pulls[0].Image)
+	}
+	if pulls[0].Digest != "sha256:aaa" {
+		t.Errorf("expected sha256:aaa, got %s", pulls[0].Digest)
+	}
+}
+
+func TestRecordImagePullPrunes(t *testing.T) {
+	s := tempStore(t)
+
+	// Record 5 pulls with keepN=3
+	for i := range 5 {
+		err := s.RecordImagePull("alpine:latest", fmt.Sprintf("sha256:%d", i), 3)
+		if err != nil {
+			t.Fatalf("RecordImagePull(%d): %v", i, err)
+		}
+	}
+
+	pulls, err := s.ImagePullHistory("alpine:latest", 10)
+	if err != nil {
+		t.Fatalf("ImagePullHistory: %v", err)
+	}
+	if len(pulls) != 3 {
+		t.Fatalf("expected 3 pulls after pruning, got %d", len(pulls))
+	}
+	// Newest first
+	if pulls[0].Digest != "sha256:4" {
+		t.Errorf("expected newest digest sha256:4, got %s", pulls[0].Digest)
+	}
+}
+
+func TestImagePullHistoryDefaultLimit(t *testing.T) {
+	s := tempStore(t)
+
+	// No pulls recorded — should return nil
+	pulls, err := s.ImagePullHistory("nonexistent", 0)
+	if err != nil {
+		t.Fatalf("ImagePullHistory: %v", err)
+	}
+	if pulls != nil {
+		t.Errorf("expected nil, got %v", pulls)
+	}
+}
+
+func TestIsImageAllowed(t *testing.T) {
+	s := tempStore(t)
+
+	// Not pulled yet
+	allowed, err := s.IsImageAllowed("alpine:latest")
+	if err != nil {
+		t.Fatalf("IsImageAllowed: %v", err)
+	}
+	if allowed {
+		t.Error("expected not allowed before any pull")
+	}
+
+	// Pull it
+	s.RecordImagePull("alpine:latest", "sha256:aaa", 7)
+
+	allowed, err = s.IsImageAllowed("alpine:latest")
+	if err != nil {
+		t.Fatalf("IsImageAllowed: %v", err)
+	}
+	if !allowed {
+		t.Error("expected allowed after pull")
+	}
+
+	// Different image should still be disallowed
+	allowed, err = s.IsImageAllowed("ubuntu:latest")
+	if err != nil {
+		t.Fatalf("IsImageAllowed: %v", err)
+	}
+	if allowed {
+		t.Error("expected ubuntu not allowed")
+	}
+}
+
+func TestPreviousPullDigest(t *testing.T) {
+	s := tempStore(t)
+
+	// No pulls — should error
+	_, err := s.PreviousPullDigest("alpine:latest")
+	if err == nil {
+		t.Fatal("expected error when no previous pull exists")
+	}
+
+	// One pull — still no previous
+	s.RecordImagePull("alpine:latest", "sha256:aaa", 7)
+	_, err = s.PreviousPullDigest("alpine:latest")
+	if err == nil {
+		t.Fatal("expected error with only one pull")
+	}
+
+	// Two pulls — previous should be the first one
+	s.RecordImagePull("alpine:latest", "sha256:bbb", 7)
+	digest, err := s.PreviousPullDigest("alpine:latest")
+	if err != nil {
+		t.Fatalf("PreviousPullDigest: %v", err)
+	}
+	if digest != "sha256:aaa" {
+		t.Errorf("expected sha256:aaa, got %s", digest)
+	}
+}
+
+func TestPruneOlderThan(t *testing.T) {
+	s := tempStore(t)
+	a := mustAction(t, s, "containers.run")
+
+	// Insert a log then backdate it via direct SQL
+	id, _ := s.InsertLog(a, "old-container", "alpine:latest", "echo hi")
+	s.db.Exec(`UPDATE container_logs SET started_at = datetime('now', '-10 days') WHERE id = ?`, id)
+
+	// Insert a recent log
+	s.InsertLog(a, "new-container", "alpine:latest", "echo hi")
+
+	// Prune anything older than 7 days
+	n, err := s.PruneOlderThan(7 * 24 * time.Hour)
+	if err != nil {
+		t.Fatalf("PruneOlderThan: %v", err)
+	}
+	if n != 1 {
+		t.Errorf("expected 1 pruned, got %d", n)
+	}
+
+	// Only the new log should remain
+	logs, _ := s.RecentLogs(10)
+	if len(logs) != 1 {
+		t.Fatalf("expected 1 log remaining, got %d", len(logs))
+	}
+	if logs[0].ContainerID != "new-container" {
+		t.Errorf("expected new-container, got %s", logs[0].ContainerID)
 	}
 }
 

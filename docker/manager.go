@@ -2,6 +2,8 @@ package docker
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
@@ -10,12 +12,15 @@ import (
 	"sync"
 	"time"
 
+	"github.com/distribution/reference"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/docker/api/types/image"
+	"github.com/docker/docker/api/types/registry"
 	"github.com/docker/docker/client"
 
 	"launcher/config"
+	"launcher/secrets"
 	"launcher/store"
 )
 
@@ -45,11 +50,32 @@ type ContainerInfo struct {
 	CreatedAt   int64    `json:"created_at"`
 }
 
+// RegistryCredentials holds auth info for a Docker registry.
+type RegistryCredentials struct {
+	Host          string `json:"host"`
+	Username      string `json:"username,omitempty"`
+	Password      string `json:"password,omitempty"`
+	IdentityToken string `json:"identity_token,omitempty"`
+	RegistryToken string `json:"registry_token,omitempty"`
+}
+
+// toAuthConfig converts credentials to the Docker SDK's AuthConfig.
+func (r RegistryCredentials) toAuthConfig() registry.AuthConfig {
+	return registry.AuthConfig{
+		Username:      r.Username,
+		Password:      r.Password,
+		IdentityToken: r.IdentityToken,
+		RegistryToken: r.RegistryToken,
+		ServerAddress: r.Host,
+	}
+}
+
 // Manager handles Docker operations and resource accounting.
 type Manager struct {
-	cli   *client.Client
-	cfg   *config.Config
-	store *store.Store
+	cli     *client.Client
+	cfg     *config.Config
+	store   *store.Store
+	secrets *secrets.Engine
 
 	mu           sync.Mutex
 	allocCPUs    int64 // currently allocated cores
@@ -57,7 +83,7 @@ type Manager struct {
 	runningCount int
 }
 
-func NewManager(cfg *config.Config, s *store.Store) (*Manager, error) {
+func NewManager(cfg *config.Config, s *store.Store, sec *secrets.Engine) (*Manager, error) {
 	cli, err := client.NewClientWithOpts(
 		client.FromEnv,
 		client.WithAPIVersionNegotiation(),
@@ -74,9 +100,10 @@ func NewManager(cfg *config.Config, s *store.Store) (*Manager, error) {
 	}
 
 	return &Manager{
-		cli:   cli,
-		cfg:   cfg,
-		store: s,
+		cli:     cli,
+		cfg:     cfg,
+		store:   s,
+		secrets: sec,
 	}, nil
 }
 
@@ -256,10 +283,48 @@ func (m *Manager) ListRunning(ctx context.Context) ([]ContainerInfo, error) {
 	return out, nil
 }
 
+// TestRegistryAuth validates credentials against the registry.
+func (m *Manager) TestRegistryAuth(ctx context.Context, creds RegistryCredentials) error {
+	_, err := m.cli.RegistryLogin(ctx, creds.toAuthConfig())
+	if err != nil {
+		return fmt.Errorf("authentication failed for %s: %w", creds.Host, err)
+	}
+	return nil
+}
+
+// registryAuth returns the base64-encoded auth config for an image's registry,
+// or empty string if no credentials are stored.
+func (m *Manager) registryAuth(imageName string) string {
+	if m.secrets == nil {
+		return ""
+	}
+	ref, err := reference.ParseNormalizedNamed(imageName)
+	if err != nil {
+		return ""
+	}
+	host := reference.Domain(ref)
+	raw, err := m.secrets.Get("registry:" + host)
+	if err != nil {
+		return ""
+	}
+	var creds RegistryCredentials
+	if json.Unmarshal([]byte(raw), &creds) != nil {
+		return ""
+	}
+	creds.Host = host
+	encoded, err := json.Marshal(creds.toAuthConfig())
+	if err != nil {
+		return ""
+	}
+	return base64.URLEncoding.EncodeToString(encoded)
+}
+
 // PullImage pulls the latest version of an image and records it.
 // Only the 7 most recent pulls per image are kept.
 func (m *Manager) PullImage(ctx context.Context, imageName string) (string, error) {
-	reader, err := m.cli.ImagePull(ctx, imageName, image.PullOptions{})
+	reader, err := m.cli.ImagePull(ctx, imageName, image.PullOptions{
+		RegistryAuth: m.registryAuth(imageName),
+	})
 	if err != nil {
 		return "", err
 	}

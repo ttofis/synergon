@@ -8,7 +8,6 @@ import (
 	"os"
 	"runtime"
 	"strconv"
-
 )
 
 type Config struct {
@@ -23,6 +22,9 @@ type Config struct {
 
 	// Shared core mode: allow overcommitting CPUs
 	SharedCores bool
+
+	// Encryption
+	EncryptionKey []byte // 32 bytes for AES-256-GCM
 
 	// Storage
 	DBPath string
@@ -79,6 +81,22 @@ func Load() (*Config, error) {
 			return nil, fmt.Errorf("invalid MAX_CONTAINERS: %w", err)
 		}
 		cfg.MaxContainers = n
+	}
+
+	// Encryption key for secrets engine (hex-encoded, 64 chars = 32 bytes)
+	if v := os.Getenv("ENCRYPTION_KEY"); v != "" {
+		key, err := hex.DecodeString(v)
+		if err != nil || len(key) != 32 {
+			return nil, fmt.Errorf("ENCRYPTION_KEY must be 64 hex characters (32 bytes)")
+		}
+		cfg.EncryptionKey = key
+	} else {
+		key := make([]byte, 32)
+		if _, err := rand.Read(key); err != nil {
+			return nil, fmt.Errorf("generating encryption key: %w", err)
+		}
+		cfg.EncryptionKey = key
+		slog.Warn("no ENCRYPTION_KEY set, generated ephemeral key — stored secrets will not survive restart")
 	}
 
 	return cfg, nil

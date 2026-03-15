@@ -51,6 +51,7 @@ func New(path string) (*Store, error) {
 	}
 
 	goose.SetBaseFS(migrations)
+	goose.SetLogger(goose.NopLogger())
 	if err := goose.SetDialect("sqlite3"); err != nil {
 		return nil, err
 	}
@@ -252,6 +253,9 @@ func (s *Store) StartPruneLoop(ctx context.Context, interval, maxAge time.Durati
 		}
 	}()
 }
+
+// DB returns the underlying database connection for use by other packages.
+func (s *Store) DB() *sql.DB { return s.db }
 
 func (s *Store) Close() error {
 	return s.db.Close()
