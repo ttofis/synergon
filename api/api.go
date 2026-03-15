@@ -1,6 +1,7 @@
 package api
 
 import (
+	"crypto/subtle"
 	"log/slog"
 	"net/http"
 
@@ -85,7 +86,7 @@ func tokenAuth(token string) echo.MiddlewareFunc {
 			if auth == "" || len(auth) < 8 || auth[:7] != "Bearer " {
 				return c.JSON(http.StatusUnauthorized, map[string]string{"error": "missing or invalid Authorization header"})
 			}
-			if auth[7:] != token {
+			if subtle.ConstantTimeCompare([]byte(auth[7:]), []byte(token)) == 0 {
 				return c.JSON(http.StatusUnauthorized, map[string]string{"error": "invalid token"})
 			}
 			return next(c)
