@@ -23,6 +23,7 @@ type RunRequest struct {
 	TimeoutSec int      `json:"timeout_sec"` // 0 = no timeout
 	MemoryMB   int64    `json:"memory_mb"`   // required
 	CPUs       int64    `json:"cpus"`         // required (cores)
+	ActionID   int64    `json:"-"`            // set by the API layer, not from JSON
 }
 
 // RunResponse is returned after a container is started.
@@ -162,7 +163,7 @@ func (m *Manager) Run(ctx context.Context, req RunRequest) (*RunResponse, error)
 	}
 
 	cmdStr := fmt.Sprintf("%v", req.Command)
-	logID, err := m.store.InsertLog(resp.ID, req.Image, cmdStr)
+	logID, err := m.store.InsertLog(req.ActionID, resp.ID, req.Image, cmdStr)
 	if err != nil {
 		// Non-fatal — container is already running
 		fmt.Printf("warning: failed to insert log: %v\n", err)
