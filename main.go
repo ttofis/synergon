@@ -37,7 +37,10 @@ func main() {
 	slog.Info("resources detected",
 		"cpus", cfg.TotalCPUs,
 		"mem_mb", cfg.TotalMemMB,
-		"shared_cores", cfg.SharedCores,
+		"dedicated_cpus", cfg.DedicatedCPUs,
+		"shared_cpus", cfg.SharedCPUs,
+		"dedicated_mem_mb", cfg.DedicatedMemMB,
+		"shared_mem_mb", cfg.SharedMemMB,
 		"max_containers", cfg.MaxContainers,
 	)
 

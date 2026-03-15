@@ -32,6 +32,7 @@ type RunRequest struct {
 	TimeoutSec  int      `json:"timeout_sec"` // 0 = no timeout
 	MemoryMB    int64    `json:"memory_mb"`   // required
 	CPUs        int64    `json:"cpus"`         // required (cores)
+	Pool        string   `json:"pool"`         // "dedicated" (default) or "shared"
 	ActionID    int64    `json:"-"`            // set by the API layer, not from JSON
 }
 
@@ -79,10 +80,11 @@ type Manager struct {
 	store   *store.Store
 	secrets *secrets.Engine
 
-	mu           sync.Mutex
-	allocCPUs    int64 // currently allocated cores
-	allocMemMB   int64 // currently allocated MB
-	runningCount int
+	mu               sync.Mutex
+	dedicatedCPUs    int64 // allocated dedicated cores
+	dedicatedMemMB   int64 // allocated dedicated MB
+	sharedMemMB      int64 // allocated shared MB
+	runningCount     int
 }
 
 func NewManager(cfg *config.Config, s *store.Store, sec *secrets.Engine) (*Manager, error) {
@@ -114,11 +116,31 @@ func (m *Manager) Run(ctx context.Context, req RunRequest) (*RunResponse, error)
 	if req.Environment == "" {
 		req.Environment = "global"
 	}
+	if req.Pool == "" {
+		req.Pool = "dedicated"
+	}
+	if req.Pool != "dedicated" && req.Pool != "shared" {
+		return nil, fmt.Errorf("pool must be \"dedicated\" or \"shared\"")
+	}
 	if req.MemoryMB <= 0 {
 		return nil, fmt.Errorf("memory_mb is required and must be > 0")
 	}
 	if req.CPUs <= 0 {
 		return nil, fmt.Errorf("cpus is required and must be > 0")
+	}
+
+	// Validate pool is enabled
+	if req.Pool == "dedicated" && m.cfg.DedicatedCPUs == 0 {
+		return nil, fmt.Errorf("dedicated pool is disabled (0 cores allocated)")
+	}
+	if req.Pool == "shared" && m.cfg.SharedCPUs == 0 {
+		return nil, fmt.Errorf("shared pool is disabled (0 cores allocated)")
+	}
+	if req.Pool == "dedicated" && m.cfg.DedicatedMemMB == 0 {
+		return nil, fmt.Errorf("dedicated pool is disabled (0 MB allocated)")
+	}
+	if req.Pool == "shared" && m.cfg.SharedMemMB == 0 {
+		return nil, fmt.Errorf("shared pool is disabled (0 MB allocated)")
 	}
 
 	allowed, err := m.store.IsImageAllowed(req.Image, req.Environment)
@@ -136,29 +158,35 @@ func (m *Manager) Run(ctx context.Context, req RunRequest) (*RunResponse, error)
 		return nil, fmt.Errorf("max container limit reached (%d)", m.cfg.MaxContainers)
 	}
 
-	if m.allocMemMB+req.MemoryMB > m.cfg.TotalMemMB {
-		m.mu.Unlock()
-		return nil, fmt.Errorf("insufficient memory: requested %dMB, available %dMB",
-			req.MemoryMB, m.cfg.TotalMemMB-m.allocMemMB)
+	switch req.Pool {
+	case "dedicated":
+		if m.dedicatedCPUs+req.CPUs > m.cfg.DedicatedCPUs {
+			m.mu.Unlock()
+			return nil, fmt.Errorf("insufficient dedicated CPUs: requested %d, available %d",
+				req.CPUs, m.cfg.DedicatedCPUs-m.dedicatedCPUs)
+		}
+		if m.dedicatedMemMB+req.MemoryMB > m.cfg.DedicatedMemMB {
+			m.mu.Unlock()
+			return nil, fmt.Errorf("insufficient dedicated memory: requested %dMB, available %dMB",
+				req.MemoryMB, m.cfg.DedicatedMemMB-m.dedicatedMemMB)
+		}
+		m.dedicatedCPUs += req.CPUs
+		m.dedicatedMemMB += req.MemoryMB
+	case "shared":
+		// Shared pool: CPUs can be overcommitted, but each request must fit within the pool size
+		if req.CPUs > m.cfg.SharedCPUs {
+			m.mu.Unlock()
+			return nil, fmt.Errorf("requested %d CPUs exceeds shared pool size %d",
+				req.CPUs, m.cfg.SharedCPUs)
+		}
+		if m.sharedMemMB+req.MemoryMB > m.cfg.SharedMemMB {
+			m.mu.Unlock()
+			return nil, fmt.Errorf("insufficient shared memory: requested %dMB, available %dMB",
+				req.MemoryMB, m.cfg.SharedMemMB-m.sharedMemMB)
+		}
+		m.sharedMemMB += req.MemoryMB
 	}
 
-	if m.cfg.SharedCores {
-		if req.CPUs > m.cfg.TotalCPUs {
-			m.mu.Unlock()
-			return nil, fmt.Errorf("requested %d CPUs exceeds total %d", req.CPUs, m.cfg.TotalCPUs)
-		}
-	} else {
-		if m.allocCPUs+req.CPUs > m.cfg.TotalCPUs {
-			m.mu.Unlock()
-			return nil, fmt.Errorf("insufficient CPUs: requested %d, available %d",
-				req.CPUs, m.cfg.TotalCPUs-m.allocCPUs)
-		}
-	}
-
-	m.allocMemMB += req.MemoryMB
-	if !m.cfg.SharedCores {
-		m.allocCPUs += req.CPUs
-	}
 	m.runningCount++
 	m.mu.Unlock()
 
@@ -182,6 +210,7 @@ func (m *Manager) Run(ctx context.Context, req RunRequest) (*RunResponse, error)
 			"launcher.timeout-sec": strconv.Itoa(req.TimeoutSec),
 			"launcher.memory-mb":   strconv.FormatInt(req.MemoryMB, 10),
 			"launcher.cpus":        strconv.FormatInt(req.CPUs, 10),
+			"launcher.pool":        req.Pool,
 		},
 	}
 	hostCfg := &container.HostConfig{
@@ -291,9 +320,13 @@ func (m *Manager) watchContainer(id string, req RunRequest, logID int64) {
 func (m *Manager) releaseResources(req RunRequest) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.allocMemMB -= req.MemoryMB
-	if !m.cfg.SharedCores {
-		m.allocCPUs -= req.CPUs
+	switch req.Pool {
+	case "dedicated":
+		m.dedicatedCPUs -= req.CPUs
+		m.dedicatedMemMB -= req.MemoryMB
+	case "shared":
+		m.sharedMemMB -= req.MemoryMB
+		// shared CPUs are overcommitted, nothing to release
 	}
 	m.runningCount--
 }
@@ -436,13 +469,17 @@ func (m *Manager) ResourceStatus() map[string]any {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return map[string]any{
-		"total_cpus":       m.cfg.TotalCPUs,
-		"allocated_cpus":   m.allocCPUs,
-		"shared_cores":     m.cfg.SharedCores,
-		"total_mem_mb":     m.cfg.TotalMemMB,
-		"allocated_mem_mb": m.allocMemMB,
-		"running":          m.runningCount,
-		"max_containers":   m.cfg.MaxContainers,
+		"total_cpus":              m.cfg.TotalCPUs,
+		"total_mem_mb":            m.cfg.TotalMemMB,
+		"dedicated_cpus":          m.cfg.DedicatedCPUs,
+		"dedicated_cpus_allocated": m.dedicatedCPUs,
+		"shared_cpus":             m.cfg.SharedCPUs,
+		"dedicated_mem_mb":        m.cfg.DedicatedMemMB,
+		"dedicated_mem_mb_allocated": m.dedicatedMemMB,
+		"shared_mem_mb":           m.cfg.SharedMemMB,
+		"shared_mem_mb_allocated":  m.sharedMemMB,
+		"running":                 m.runningCount,
+		"max_containers":          m.cfg.MaxContainers,
 	}
 }
 
@@ -478,6 +515,10 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 		if env == "" {
 			env = "global"
 		}
+		pool := labels["launcher.pool"]
+		if pool == "" {
+			pool = "dedicated" // backward compat with containers launched before pool support
+		}
 
 		if memMB <= 0 || cpus <= 0 {
 			slog.Warn("reconcile: container missing resource labels", "container", c.ID[:12])
@@ -488,6 +529,7 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 			Environment: env,
 			MemoryMB:    memMB,
 			CPUs:        cpus,
+			Pool:        pool,
 			TimeoutSec:  timeoutSec,
 		}
 
@@ -505,11 +547,18 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 		}
 
 		m.mu.Lock()
-		if memMB > 0 {
-			m.allocMemMB += memMB
-		}
-		if cpus > 0 && !m.cfg.SharedCores {
-			m.allocCPUs += cpus
+		switch pool {
+		case "dedicated":
+			if cpus > 0 {
+				m.dedicatedCPUs += cpus
+			}
+			if memMB > 0 {
+				m.dedicatedMemMB += memMB
+			}
+		case "shared":
+			if memMB > 0 {
+				m.sharedMemMB += memMB
+			}
 		}
 		m.runningCount++
 		m.mu.Unlock()

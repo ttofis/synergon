@@ -15,13 +15,17 @@ type Config struct {
 	Port     string
 	APIToken string
 
-	// Resource limits
-	TotalCPUs   int64 // number of cores available
-	TotalMemMB  int64 // MB of RAM available
-	MaxContainers int
+	// Resource limits (total detected/overridden)
+	TotalCPUs  int64 // number of cores available
+	TotalMemMB int64 // MB of RAM available
 
-	// Shared core mode: allow overcommitting CPUs
-	SharedCores bool
+	// Resource pool split
+	DedicatedCPUs  int64 // cores reserved for dedicated pool (exclusive per container)
+	SharedCPUs     int64 // cores available for shared pool (overcommit allowed)
+	DedicatedMemMB int64 // MB reserved for dedicated pool
+	SharedMemMB    int64 // MB available for shared pool
+
+	MaxContainers int
 
 	// Encryption
 	EncryptionKey []byte // 32 bytes for AES-256-GCM
@@ -32,10 +36,9 @@ type Config struct {
 
 func Load() (*Config, error) {
 	cfg := &Config{
-		Port:        envOrDefault("PORT", "8080"),
-		APIToken:    os.Getenv("API_TOKEN"),
-		SharedCores: envOrDefault("SHARED_CORES", "false") == "true",
-		DBPath:      envOrDefault("DB_PATH", "/data/launcher.db"),
+		Port:     envOrDefault("PORT", "8080"),
+		APIToken: os.Getenv("API_TOKEN"),
+		DBPath:   envOrDefault("DB_PATH", "/data/launcher.db"),
 	}
 
 	// Generate a random token if none provided and print it
@@ -72,6 +75,57 @@ func Load() (*Config, error) {
 			return nil, fmt.Errorf("detecting memory: %w", err)
 		}
 		cfg.TotalMemMB = mem
+	}
+
+	// Resource pool split: dedicated vs shared
+	// Defaults: all resources go to dedicated, shared gets 0 (disabled).
+	cfg.DedicatedCPUs = cfg.TotalCPUs
+	cfg.SharedCPUs = 0
+	cfg.DedicatedMemMB = cfg.TotalMemMB
+	cfg.SharedMemMB = 0
+
+	if v := os.Getenv("DEDICATED_CPUS"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n < 0 {
+			return nil, fmt.Errorf("invalid DEDICATED_CPUS: must be a non-negative integer")
+		}
+		cfg.DedicatedCPUs = n
+	}
+	if v := os.Getenv("SHARED_CPUS"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n < 0 {
+			return nil, fmt.Errorf("invalid SHARED_CPUS: must be a non-negative integer")
+		}
+		cfg.SharedCPUs = n
+	}
+	if v := os.Getenv("DEDICATED_MEM_MB"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n < 0 {
+			return nil, fmt.Errorf("invalid DEDICATED_MEM_MB: must be a non-negative integer")
+		}
+		cfg.DedicatedMemMB = n
+	}
+	if v := os.Getenv("SHARED_MEM_MB"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n < 0 {
+			return nil, fmt.Errorf("invalid SHARED_MEM_MB: must be a non-negative integer")
+		}
+		cfg.SharedMemMB = n
+	}
+
+	if cfg.DedicatedCPUs+cfg.SharedCPUs > cfg.TotalCPUs {
+		return nil, fmt.Errorf("DEDICATED_CPUS (%d) + SHARED_CPUS (%d) exceeds TOTAL_CPUS (%d)",
+			cfg.DedicatedCPUs, cfg.SharedCPUs, cfg.TotalCPUs)
+	}
+	if cfg.DedicatedMemMB+cfg.SharedMemMB > cfg.TotalMemMB {
+		return nil, fmt.Errorf("DEDICATED_MEM_MB (%d) + SHARED_MEM_MB (%d) exceeds TOTAL_MEM_MB (%d)",
+			cfg.DedicatedMemMB, cfg.SharedMemMB, cfg.TotalMemMB)
+	}
+	if cfg.DedicatedCPUs == 0 && cfg.SharedCPUs == 0 {
+		return nil, fmt.Errorf("both DEDICATED_CPUS and SHARED_CPUS are 0 — at least one pool must have cores")
+	}
+	if cfg.DedicatedMemMB == 0 && cfg.SharedMemMB == 0 {
+		return nil, fmt.Errorf("both DEDICATED_MEM_MB and SHARED_MEM_MB are 0 — at least one pool must have memory")
 	}
 
 	// Max containers

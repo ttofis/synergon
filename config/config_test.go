@@ -40,7 +40,10 @@ func TestLoadFromEnv(t *testing.T) {
 	t.Setenv("TOTAL_CPUS", "8")
 	t.Setenv("TOTAL_MEM_MB", "16384")
 	t.Setenv("MAX_CONTAINERS", "50")
-	t.Setenv("SHARED_CORES", "true")
+	t.Setenv("DEDICATED_CPUS", "4")
+	t.Setenv("SHARED_CPUS", "4")
+	t.Setenv("DEDICATED_MEM_MB", "8192")
+	t.Setenv("SHARED_MEM_MB", "8192")
 
 	cfg, err := Load()
 	if err != nil {
@@ -62,8 +65,65 @@ func TestLoadFromEnv(t *testing.T) {
 	if cfg.MaxContainers != 50 {
 		t.Errorf("expected 50 max containers, got %d", cfg.MaxContainers)
 	}
-	if !cfg.SharedCores {
-		t.Error("expected SharedCores true")
+	if cfg.DedicatedCPUs != 4 {
+		t.Errorf("expected 4 dedicated CPUs, got %d", cfg.DedicatedCPUs)
+	}
+	if cfg.SharedCPUs != 4 {
+		t.Errorf("expected 4 shared CPUs, got %d", cfg.SharedCPUs)
+	}
+	if cfg.DedicatedMemMB != 8192 {
+		t.Errorf("expected 8192 dedicated MB, got %d", cfg.DedicatedMemMB)
+	}
+	if cfg.SharedMemMB != 8192 {
+		t.Errorf("expected 8192 shared MB, got %d", cfg.SharedMemMB)
+	}
+}
+
+func TestLoadPoolDefaults(t *testing.T) {
+	// When no pool env vars set, all resources go to dedicated
+	t.Setenv("TOTAL_CPUS", "4")
+	t.Setenv("TOTAL_MEM_MB", "8192")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error: %v", err)
+	}
+
+	if cfg.DedicatedCPUs != 4 {
+		t.Errorf("expected 4 dedicated CPUs by default, got %d", cfg.DedicatedCPUs)
+	}
+	if cfg.SharedCPUs != 0 {
+		t.Errorf("expected 0 shared CPUs by default, got %d", cfg.SharedCPUs)
+	}
+	if cfg.DedicatedMemMB != 8192 {
+		t.Errorf("expected 8192 dedicated MB by default, got %d", cfg.DedicatedMemMB)
+	}
+	if cfg.SharedMemMB != 0 {
+		t.Errorf("expected 0 shared MB by default, got %d", cfg.SharedMemMB)
+	}
+}
+
+func TestLoadPoolExceedsTotal(t *testing.T) {
+	t.Setenv("TOTAL_CPUS", "4")
+	t.Setenv("TOTAL_MEM_MB", "8192")
+	t.Setenv("DEDICATED_CPUS", "3")
+	t.Setenv("SHARED_CPUS", "3")
+
+	_, err := Load()
+	if err == nil {
+		t.Error("expected error when DEDICATED_CPUS + SHARED_CPUS > TOTAL_CPUS")
+	}
+}
+
+func TestLoadPoolBothZero(t *testing.T) {
+	t.Setenv("TOTAL_CPUS", "4")
+	t.Setenv("TOTAL_MEM_MB", "8192")
+	t.Setenv("DEDICATED_CPUS", "0")
+	t.Setenv("SHARED_CPUS", "0")
+
+	_, err := Load()
+	if err == nil {
+		t.Error("expected error when both CPU pools are 0")
 	}
 }
 

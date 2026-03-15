@@ -13,7 +13,11 @@ services:
       # - TOTAL_CPUS=4
       # - TOTAL_MEM_MB=8192
       # - MAX_CONTAINERS=20
-      # - SHARED_CORES=true
+      # Pool split (defaults: all to dedicated, shared disabled):
+      # - DEDICATED_CPUS=2
+      # - SHARED_CPUS=2
+      # - DEDICATED_MEM_MB=4096
+      # - SHARED_MEM_MB=4096
       - DB_PATH=/data/launcher.db
 
 volumes:

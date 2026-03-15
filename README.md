@@ -77,13 +77,29 @@ All configuration is via environment variables:
 | `PORT` | `8080` | HTTP listen port |
 | `TOTAL_CPUS` | *(detected)* | Override available CPU cores |
 | `TOTAL_MEM_MB` | *(detected)* | Override available memory (MB) |
+| `DEDICATED_CPUS` | `TOTAL_CPUS` | Cores for dedicated pool (exclusive per container) |
+| `SHARED_CPUS` | `0` | Cores for shared pool (overcommit allowed) |
+| `DEDICATED_MEM_MB` | `TOTAL_MEM_MB` | MB for dedicated pool |
+| `SHARED_MEM_MB` | `0` | MB for shared pool |
 | `MAX_CONTAINERS` | `0` (unlimited) | Max concurrent containers |
-| `SHARED_CORES` | `false` | Allow CPU overcommit (shared core mode) |
 | `DB_PATH` | `/data/launcher.db` | SQLite database path |
 
-### Shared Core Mode
+### Resource Pools
 
-When `SHARED_CORES=true`, CPU allocation is not tracked globally — each container still gets its requested CPU limit enforced by Docker, but you can launch e.g. 10 one-core containers on a 4-core machine. Memory is always strictly accounted for regardless.
+Resources are split between two pools: **dedicated** and **shared**.
+
+- **Dedicated pool**: CPUs and memory are exclusively reserved per container. A container requesting 2 CPUs gets 2 cores that no other container can use.
+- **Shared pool**: Memory is strictly accounted for, but CPUs can be overcommitted. You can run 10 one-core containers on a 4-core shared pool — each gets its CPU limit enforced by Docker, but they share the cores.
+
+By default, all resources go to dedicated and the shared pool is disabled. Set one pool's values to `0` to disable it entirely. Both pools cannot be `0`. The sum of dedicated + shared must not exceed the total.
+
+Example — 50/50 split on an 8-core, 16GB machine:
+```
+DEDICATED_CPUS=4  SHARED_CPUS=4
+DEDICATED_MEM_MB=8192  SHARED_MEM_MB=8192
+```
+
+When launching a container, specify `"pool": "shared"` in the request body to use the shared pool. Default is `"dedicated"`.
 
 ## Architecture
 
