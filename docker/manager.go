@@ -12,12 +12,16 @@ import (
 	"sync"
 	"time"
 
+	"bufio"
+	"bytes"
+
 	"github.com/distribution/reference"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/docker/api/types/image"
 	"github.com/docker/docker/api/types/registry"
 	"github.com/docker/docker/client"
+	"github.com/docker/docker/pkg/stdcopy"
 
 	"launcher/config"
 	"launcher/secrets"
@@ -234,7 +238,6 @@ func (m *Manager) Run(ctx context.Context, req RunRequest) (*RunResponse, error)
 			NanoCPUs: nanoCPUs,
 			Memory:   memBytes,
 		},
-		AutoRemove: true,
 	}
 
 	resp, err := m.cli.ContainerCreate(ctx, containerCfg, hostCfg, nil, nil, req.Name)
@@ -307,7 +310,7 @@ func (m *Manager) watchContainer(id string, req RunRequest, logID int64) {
 	}
 
 	startTime := time.Now()
-	statusCh, errCh := m.cli.ContainerWait(ctx, id, container.WaitConditionRemoved)
+	statusCh, errCh := m.cli.ContainerWait(ctx, id, container.WaitConditionNotRunning)
 
 	var exitCode int
 	select {
@@ -326,11 +329,91 @@ func (m *Manager) watchContainer(id string, req RunRequest, logID int64) {
 	finishedAt := time.Now()
 	duration := finishedAt.Sub(startTime).Seconds()
 
+	// Capture container stdout/stderr before removing
+	stdout, stderr := m.captureContainerOutput(id)
+
 	if logID > 0 {
 		_ = m.store.FinishLog(logID, exitCode, finishedAt.UTC(), duration)
+		_ = m.store.SaveContainerOutput(logID, stdout, stderr)
+	} else {
+		// Reconciled container — find and finish the log by container ID
+		_ = m.store.FinishLogByContainerID(id, exitCode, finishedAt.UTC(), stdout, stderr)
 	}
 
+	// Remove the container now that we've captured its output
+	removeCtx, removeCancel := context.WithTimeout(context.Background(), 30*time.Second)
+	if err := m.cli.ContainerRemove(removeCtx, id, container.RemoveOptions{}); err != nil {
+		slog.Warn("failed to remove container", "container", id[:12], "error", err)
+	}
+	removeCancel()
+
 	m.releaseResources(req)
+}
+
+// captureContainerOutput reads stdout and stderr from a stopped container,
+// limited by the configured max lines and max bytes.
+func (m *Manager) captureContainerOutput(id string) (stdout, stderr string) {
+	maxBytes := m.cfg.LogOutputMaxBytes
+	maxLines := m.cfg.LogOutputMaxLines
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	reader, err := m.cli.ContainerLogs(ctx, id, container.LogsOptions{
+		ShowStdout: true,
+		ShowStderr: true,
+	})
+	if err != nil {
+		slog.Warn("failed to read container logs", "container", id[:12], "error", err)
+		return "", ""
+	}
+	defer reader.Close()
+
+	var stdoutBuf, stderrBuf limitedBuffer
+	stdoutBuf.max = maxBytes
+	stderrBuf.max = maxBytes
+
+	// StdCopy demuxes the multiplexed Docker log stream
+	_, _ = stdcopy.StdCopy(&stdoutBuf, &stderrBuf, reader)
+
+	return truncateLines(stdoutBuf.buf.String(), maxLines),
+		truncateLines(stderrBuf.buf.String(), maxLines)
+}
+
+// limitedBuffer is a bytes.Buffer that stops accepting writes after max bytes.
+type limitedBuffer struct {
+	buf bytes.Buffer
+	max int
+}
+
+func (lb *limitedBuffer) Write(p []byte) (int, error) {
+	remaining := lb.max - lb.buf.Len()
+	if remaining <= 0 {
+		return len(p), nil
+	}
+	if len(p) > remaining {
+		p = p[:remaining]
+	}
+	lb.buf.Write(p)
+	return len(p), nil
+}
+
+// truncateLines returns the first n lines of s.
+func truncateLines(s string, n int) string {
+	scanner := bufio.NewScanner(bytes.NewReader([]byte(s)))
+	var b bytes.Buffer
+	count := 0
+	for scanner.Scan() {
+		if count >= n {
+			break
+		}
+		if count > 0 {
+			b.WriteByte('\n')
+		}
+		b.Write(scanner.Bytes())
+		count++
+	}
+	return b.String()
 }
 
 func (m *Manager) releaseResources(req RunRequest) {
@@ -501,7 +584,9 @@ func (m *Manager) ResourceStatus() map[string]any {
 }
 
 // Reconcile re-discovers running launcher-managed containers and re-attaches
-// watchers for timeout enforcement and resource accounting.
+// watchers for timeout enforcement and resource accounting. It also cleans up
+// exited containers that were not removed (e.g. due to a process crash),
+// capturing their output before removal.
 func (m *Manager) Reconcile(ctx context.Context) error {
 	selfID := ""
 	if hostname, err := os.Hostname(); err == nil {
@@ -510,13 +595,14 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 		}
 	}
 
+	// Phase 1: re-attach watchers to running containers
 	f := filters.NewArgs()
 	f.Add("label", "managed-by=launcher")
 	f.Add("status", "running")
 
 	containers, err := m.cli.ContainerList(ctx, container.ListOptions{Filters: f})
 	if err != nil {
-		return fmt.Errorf("listing containers: %w", err)
+		return fmt.Errorf("listing running containers: %w", err)
 	}
 
 	for _, c := range containers {
@@ -585,6 +671,46 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 			"container", c.ID[:12], "image", c.Image, "environment", env, "timeout_remaining", req.TimeoutSec)
 
 		go m.watchContainer(c.ID, req, 0)
+	}
+
+	// Phase 2: clean up exited containers (capture output, finish logs, remove)
+	ef := filters.NewArgs()
+	ef.Add("label", "managed-by=launcher")
+	ef.Add("status", "exited")
+
+	exited, err := m.cli.ContainerList(ctx, container.ListOptions{Filters: ef})
+	if err != nil {
+		slog.Warn("reconcile: failed to list exited containers", "error", err)
+		return nil // non-fatal — running containers were already handled
+	}
+
+	for _, c := range exited {
+		if selfID != "" && (c.ID == selfID || c.ID[:len(selfID)] == selfID) {
+			continue
+		}
+
+		slog.Info("reconcile: cleaning up exited container", "container", c.ID[:12], "image", c.Image)
+
+		// Capture output before removal
+		stdout, stderr := m.captureContainerOutput(c.ID)
+
+		// Get actual exit code from container inspect
+		exitCode := -1
+		if inspect, err := m.cli.ContainerInspect(ctx, c.ID); err == nil && inspect.State != nil {
+			exitCode = inspect.State.ExitCode
+		}
+
+		// Try to finish the DB log for this container
+		if err := m.store.FinishLogByContainerID(c.ID, exitCode, time.Now().UTC(), stdout, stderr); err != nil {
+			// Best effort — the log might already be finished or not exist
+			slog.Debug("reconcile: could not finish log by container ID", "container", c.ID[:12], "error", err)
+		}
+
+		removeCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		if err := m.cli.ContainerRemove(removeCtx, c.ID, container.RemoveOptions{}); err != nil {
+			slog.Warn("reconcile: failed to remove exited container", "container", c.ID[:12], "error", err)
+		}
+		cancel()
 	}
 
 	return nil

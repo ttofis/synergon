@@ -27,6 +27,10 @@ type Config struct {
 
 	MaxContainers int
 
+	// Container output capture limits
+	LogOutputMaxLines int // max lines per stream (stdout/stderr)
+	LogOutputMaxBytes int // max bytes per stream (stdout/stderr)
+
 	// Encryption
 	EncryptionKey []byte // 32 bytes for AES-256-GCM
 
@@ -135,6 +139,24 @@ func Load() (*Config, error) {
 			return nil, fmt.Errorf("invalid MAX_CONTAINERS: %w", err)
 		}
 		cfg.MaxContainers = n
+	}
+
+	// Container output capture limits
+	cfg.LogOutputMaxLines = 500
+	cfg.LogOutputMaxBytes = 512000 // 0.5 MB
+	if v := os.Getenv("LOG_OUTPUT_MAX_LINES"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n <= 0 {
+			return nil, fmt.Errorf("invalid LOG_OUTPUT_MAX_LINES: must be a positive integer")
+		}
+		cfg.LogOutputMaxLines = n
+	}
+	if v := os.Getenv("LOG_OUTPUT_MAX_BYTES"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n <= 0 {
+			return nil, fmt.Errorf("invalid LOG_OUTPUT_MAX_BYTES: must be a positive integer")
+		}
+		cfg.LogOutputMaxBytes = n
 	}
 
 	// Encryption key for secrets engine (hex-encoded, 64 chars = 32 bytes)

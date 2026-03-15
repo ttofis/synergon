@@ -192,6 +192,81 @@ func TestLogsHandlerEnvironmentFilter(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
+// Log output handler
+// ---------------------------------------------------------------------------
+
+func TestLogOutputHandler(t *testing.T) {
+	s := tempStore(t)
+	e := echo.New()
+
+	actionID, _ := s.InsertAction("containers.run", "alpine", "127.0.0.1", "global")
+	id, _ := s.InsertLog(actionID, "ctr-111", "", "alpine:latest", "[echo hi]", "global")
+	s.SaveContainerOutput(id, "hello stdout", "hello stderr")
+
+	handler := logOutput(s)
+
+	req := httptest.NewRequest(http.MethodGet, "/logs/1/output", nil)
+	rec := httptest.NewRecorder()
+	c := e.NewContext(req, rec)
+	c.SetParamNames("id")
+	c.SetParamValues("1")
+
+	if err := handler(c); err != nil {
+		t.Fatalf("handler error: %v", err)
+	}
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rec.Code)
+	}
+
+	var result store.ContainerOutput
+	if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if result.Stdout != "hello stdout" {
+		t.Errorf("expected 'hello stdout', got %q", result.Stdout)
+	}
+	if result.Stderr != "hello stderr" {
+		t.Errorf("expected 'hello stderr', got %q", result.Stderr)
+	}
+}
+
+func TestLogOutputHandlerNotFound(t *testing.T) {
+	s := tempStore(t)
+	e := echo.New()
+
+	handler := logOutput(s)
+
+	req := httptest.NewRequest(http.MethodGet, "/logs/9999/output", nil)
+	rec := httptest.NewRecorder()
+	c := e.NewContext(req, rec)
+	c.SetParamNames("id")
+	c.SetParamValues("9999")
+
+	handler(c)
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("expected 404, got %d", rec.Code)
+	}
+}
+
+func TestLogOutputHandlerInvalidID(t *testing.T) {
+	s := tempStore(t)
+	e := echo.New()
+
+	handler := logOutput(s)
+
+	req := httptest.NewRequest(http.MethodGet, "/logs/abc/output", nil)
+	rec := httptest.NewRecorder()
+	c := e.NewContext(req, rec)
+	c.SetParamNames("id")
+	c.SetParamValues("abc")
+
+	handler(c)
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("expected 400, got %d", rec.Code)
+	}
+}
+
+// ---------------------------------------------------------------------------
 // Actions handler
 // ---------------------------------------------------------------------------
 

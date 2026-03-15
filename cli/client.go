@@ -229,6 +229,10 @@ func (cl *Client) Logs(limit int, environment string) ([]byte, error) {
 	return cl.do("GET", query("/logs", "limit", strconv.Itoa(limit), "environment", environment), nil)
 }
 
+func (cl *Client) LogOutput(id int) ([]byte, error) {
+	return cl.do("GET", "/logs/"+strconv.Itoa(id)+"/output", nil)
+}
+
 func (cl *Client) Actions(limit int, environment string) ([]byte, error) {
 	return cl.do("GET", query("/actions", "limit", strconv.Itoa(limit), "environment", environment), nil)
 }

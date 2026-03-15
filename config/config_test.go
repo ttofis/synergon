@@ -127,6 +127,51 @@ func TestLoadPoolBothZero(t *testing.T) {
 	}
 }
 
+func TestLoadLogOutputLimitsDefaults(t *testing.T) {
+	t.Setenv("TOTAL_CPUS", "4")
+	t.Setenv("TOTAL_MEM_MB", "8192")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error: %v", err)
+	}
+	if cfg.LogOutputMaxLines != 500 {
+		t.Errorf("expected 500 max lines, got %d", cfg.LogOutputMaxLines)
+	}
+	if cfg.LogOutputMaxBytes != 512000 {
+		t.Errorf("expected 512000 max bytes, got %d", cfg.LogOutputMaxBytes)
+	}
+}
+
+func TestLoadLogOutputLimitsFromEnv(t *testing.T) {
+	t.Setenv("TOTAL_CPUS", "4")
+	t.Setenv("TOTAL_MEM_MB", "8192")
+	t.Setenv("LOG_OUTPUT_MAX_LINES", "1000")
+	t.Setenv("LOG_OUTPUT_MAX_BYTES", "1048576")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error: %v", err)
+	}
+	if cfg.LogOutputMaxLines != 1000 {
+		t.Errorf("expected 1000 max lines, got %d", cfg.LogOutputMaxLines)
+	}
+	if cfg.LogOutputMaxBytes != 1048576 {
+		t.Errorf("expected 1048576 max bytes, got %d", cfg.LogOutputMaxBytes)
+	}
+}
+
+func TestLoadLogOutputLimitsInvalid(t *testing.T) {
+	t.Setenv("TOTAL_CPUS", "4")
+	t.Setenv("TOTAL_MEM_MB", "8192")
+	t.Setenv("LOG_OUTPUT_MAX_LINES", "notanumber")
+
+	_, err := Load()
+	if err == nil {
+		t.Error("expected error for invalid LOG_OUTPUT_MAX_LINES")
+	}
+}
+
 func TestLoadInvalidEnv(t *testing.T) {
 	t.Setenv("TOTAL_CPUS", "notanumber")
 	_, err := Load()

@@ -71,6 +71,7 @@ func New(cfg *config.Config, mgr *docker.Manager, s *store.Store, sec *secrets.E
 
 	// Logs
 	api.GET("/logs", logs(s))
+	api.GET("/logs/:id/output", logOutput(s))
 
 	// Actions
 	api.GET("/actions", actions(s))
@@ -591,6 +592,21 @@ func logs(s *store.Store) echo.HandlerFunc {
 			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		}
 		return c.JSON(http.StatusOK, entries)
+	}
+}
+
+// GET /logs/:id/output
+func logOutput(s *store.Store) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+		if err != nil {
+			return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid log id"})
+		}
+		output, err := s.GetLogOutput(id)
+		if err != nil {
+			return c.JSON(http.StatusNotFound, map[string]string{"error": "log not found"})
+		}
+		return c.JSON(http.StatusOK, output)
 	}
 }
 

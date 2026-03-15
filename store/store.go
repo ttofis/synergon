@@ -42,6 +42,16 @@ type ContainerLog struct {
 	FinishedAt  *time.Time `json:"finished_at,omitempty"`
 	DurationSec *float64   `json:"duration_sec,omitempty"`
 	ExitCode    *int       `json:"exit_code,omitempty"`
+	Stdout      string     `json:"stdout,omitempty"`
+	Stderr      string     `json:"stderr,omitempty"`
+}
+
+// ContainerOutput holds just the output fields for the dedicated output endpoint.
+type ContainerOutput struct {
+	ID          int64  `json:"id"`
+	ContainerID string `json:"container_id"`
+	Stdout      string `json:"stdout"`
+	Stderr      string `json:"stderr"`
 }
 
 type ImagePull struct {
@@ -231,6 +241,38 @@ func (s *Store) FinishLog(id int64, exitCode int, finishedAt time.Time, duration
 	return err
 }
 
+// SaveContainerOutput stores captured stdout/stderr for a container log entry.
+func (s *Store) SaveContainerOutput(id int64, stdout, stderr string) error {
+	_, err := s.db.Exec(
+		`UPDATE container_logs SET stdout = ?, stderr = ? WHERE id = ?`,
+		stdout, stderr, id,
+	)
+	return err
+}
+
+// FinishLogByContainerID finishes the most recent unfinished log for a container ID.
+// Used during reconciliation when the original logID is not available.
+func (s *Store) FinishLogByContainerID(containerID string, exitCode int, finishedAt time.Time, stdout, stderr string) error {
+	_, err := s.db.Exec(
+		`UPDATE container_logs SET finished_at = ?, exit_code = ?, duration_sec = ROUND((julianday(?) - julianday(started_at)) * 86400, 2), stdout = ?, stderr = ?
+		 WHERE container_id = ? AND finished_at IS NULL`,
+		finishedAt, exitCode, finishedAt, stdout, stderr, containerID,
+	)
+	return err
+}
+
+// GetLogOutput returns the captured stdout/stderr for a container log entry.
+func (s *Store) GetLogOutput(id int64) (*ContainerOutput, error) {
+	var o ContainerOutput
+	err := s.db.QueryRow(
+		`SELECT id, container_id, stdout, stderr FROM container_logs WHERE id = ?`, id,
+	).Scan(&o.ID, &o.ContainerID, &o.Stdout, &o.Stderr)
+	if err != nil {
+		return nil, err
+	}
+	return &o, nil
+}
+
 // RecentLogs returns the last N container logs (newest first).
 // If environment is "global" or empty, returns logs from all environments.
 func (s *Store) RecentLogs(limit int, environment string) ([]ContainerLog, error) {
@@ -241,11 +283,11 @@ func (s *Store) RecentLogs(limit int, environment string) ([]ContainerLog, error
 	var query string
 	var args []any
 	if environment == "" || environment == "global" {
-		query = `SELECT id, action_id, container_id, name, image, command, environment, started_at, finished_at, duration_sec, exit_code
+		query = `SELECT id, action_id, container_id, name, image, command, environment, started_at, finished_at, duration_sec, exit_code, stdout, stderr
 		         FROM container_logs ORDER BY id DESC LIMIT ?`
 		args = []any{limit}
 	} else {
-		query = `SELECT id, action_id, container_id, name, image, command, environment, started_at, finished_at, duration_sec, exit_code
+		query = `SELECT id, action_id, container_id, name, image, command, environment, started_at, finished_at, duration_sec, exit_code, stdout, stderr
 		         FROM container_logs WHERE environment = ? ORDER BY id DESC LIMIT ?`
 		args = []any{environment, limit}
 	}
@@ -260,7 +302,7 @@ func (s *Store) RecentLogs(limit int, environment string) ([]ContainerLog, error
 	for rows.Next() {
 		var l ContainerLog
 		if err := rows.Scan(&l.ID, &l.ActionID, &l.ContainerID, &l.Name, &l.Image, &l.Command,
-			&l.Environment, &l.StartedAt, &l.FinishedAt, &l.DurationSec, &l.ExitCode); err != nil {
+			&l.Environment, &l.StartedAt, &l.FinishedAt, &l.DurationSec, &l.ExitCode, &l.Stdout, &l.Stderr); err != nil {
 			return nil, err
 		}
 		logs = append(logs, l)

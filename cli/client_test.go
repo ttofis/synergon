@@ -247,6 +247,23 @@ func TestClient_Logs(t *testing.T) {
 	}
 }
 
+func TestClient_LogOutput(t *testing.T) {
+	cl := testServer(t, func(w http.ResponseWriter, r *http.Request) {
+		assertRequest(t, r, "GET", "/logs/42/output")
+		w.Write([]byte(`{"id":42,"container_id":"abc","stdout":"hello","stderr":"world"}`))
+	})
+
+	data, err := cl.LogOutput(42)
+	if err != nil {
+		t.Fatalf("LogOutput: %v", err)
+	}
+	var result map[string]any
+	json.Unmarshal(data, &result)
+	if result["stdout"] != "hello" {
+		t.Errorf("got stdout=%v, want hello", result["stdout"])
+	}
+}
+
 func TestClient_Actions(t *testing.T) {
 	cl := testServer(t, func(w http.ResponseWriter, r *http.Request) {
 		assertRequest(t, r, "GET", "/actions")

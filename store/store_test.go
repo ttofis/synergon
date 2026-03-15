@@ -622,6 +622,102 @@ func TestTouchImagePoll(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
+// Container output
+// ---------------------------------------------------------------------------
+
+func TestSaveContainerOutput(t *testing.T) {
+	s := tempStore(t)
+	actionID := mustAction(t, s, "containers.run")
+
+	id, err := s.InsertLog(actionID, "abc123", "", "alpine:latest", "[echo hello]", "global")
+	if err != nil {
+		t.Fatalf("InsertLog: %v", err)
+	}
+
+	if err := s.SaveContainerOutput(id, "hello world\n", "some error\n"); err != nil {
+		t.Fatalf("SaveContainerOutput: %v", err)
+	}
+
+	output, err := s.GetLogOutput(id)
+	if err != nil {
+		t.Fatalf("GetLogOutput: %v", err)
+	}
+	if output.Stdout != "hello world\n" {
+		t.Errorf("expected stdout 'hello world\\n', got %q", output.Stdout)
+	}
+	if output.Stderr != "some error\n" {
+		t.Errorf("expected stderr 'some error\\n', got %q", output.Stderr)
+	}
+	if output.ContainerID != "abc123" {
+		t.Errorf("expected container_id abc123, got %s", output.ContainerID)
+	}
+}
+
+func TestGetLogOutputNotFound(t *testing.T) {
+	s := tempStore(t)
+
+	_, err := s.GetLogOutput(9999)
+	if err == nil {
+		t.Error("expected error for nonexistent log")
+	}
+}
+
+func TestFinishLogByContainerID(t *testing.T) {
+	s := tempStore(t)
+	actionID := mustAction(t, s, "containers.run")
+
+	_, err := s.InsertLog(actionID, "ctr-xyz", "", "alpine:latest", "cmd", "global")
+	if err != nil {
+		t.Fatalf("InsertLog: %v", err)
+	}
+
+	now := time.Now().UTC()
+	if err := s.FinishLogByContainerID("ctr-xyz", 0, now, "stdout data", "stderr data"); err != nil {
+		t.Fatalf("FinishLogByContainerID: %v", err)
+	}
+
+	logs, err := s.RecentLogs(10, "global")
+	if err != nil {
+		t.Fatalf("RecentLogs: %v", err)
+	}
+	if len(logs) != 1 {
+		t.Fatalf("expected 1 log, got %d", len(logs))
+	}
+	l := logs[0]
+	if l.ExitCode == nil || *l.ExitCode != 0 {
+		t.Errorf("expected exit_code 0, got %v", l.ExitCode)
+	}
+	if l.FinishedAt == nil {
+		t.Error("expected finished_at to be set")
+	}
+	if l.Stdout != "stdout data" {
+		t.Errorf("expected stdout 'stdout data', got %q", l.Stdout)
+	}
+	if l.Stderr != "stderr data" {
+		t.Errorf("expected stderr 'stderr data', got %q", l.Stderr)
+	}
+}
+
+func TestRecentLogsIncludesOutput(t *testing.T) {
+	s := tempStore(t)
+	actionID := mustAction(t, s, "containers.run")
+
+	id, _ := s.InsertLog(actionID, "abc", "", "alpine:latest", "cmd", "global")
+	s.SaveContainerOutput(id, "out", "err")
+
+	logs, err := s.RecentLogs(10, "global")
+	if err != nil {
+		t.Fatalf("RecentLogs: %v", err)
+	}
+	if logs[0].Stdout != "out" {
+		t.Errorf("expected stdout 'out', got %q", logs[0].Stdout)
+	}
+	if logs[0].Stderr != "err" {
+		t.Errorf("expected stderr 'err', got %q", logs[0].Stderr)
+	}
+}
+
+// ---------------------------------------------------------------------------
 // Pruning
 // ---------------------------------------------------------------------------
 
