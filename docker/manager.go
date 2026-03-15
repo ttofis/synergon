@@ -14,6 +14,7 @@ import (
 
 	"bufio"
 	"bytes"
+	"strings"
 
 	"github.com/distribution/reference"
 	"github.com/docker/docker/api/types/container"
@@ -149,12 +150,14 @@ func (m *Manager) Run(ctx context.Context, req RunRequest) (*RunResponse, error)
 		return nil, fmt.Errorf("shared pool is disabled (0 MB allocated)")
 	}
 
-	allowed, err := m.store.IsImageAllowed(req.Image, req.Environment)
-	if err != nil {
-		return nil, fmt.Errorf("checking image allowlist: %w", err)
+	// Default to :latest if no tag is specified
+	if !strings.Contains(req.Image, ":") {
+		req.Image = req.Image + ":latest"
 	}
-	if !allowed {
-		return nil, fmt.Errorf("image %q has not been pulled through the API — pull it first", req.Image)
+
+	// Verify the image exists locally
+	if _, err := m.cli.ImageInspect(ctx, req.Image); err != nil {
+		return nil, fmt.Errorf("image %q not found locally — pull it first", req.Image)
 	}
 
 	// Check for name conflicts with running containers

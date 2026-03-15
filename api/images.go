@@ -113,7 +113,7 @@ func createImagePoll(mgr *docker.Manager, s *store.Store) echo.HandlerFunc {
 		}
 
 		// Image must have been pulled first
-		allowed, err := s.IsImageAllowed(body.Image, body.Environment)
+		allowed, err := s.IsImageAllowed(body.Image)
 		if err != nil {
 			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		}

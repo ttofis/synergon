@@ -322,30 +322,16 @@ type ImageSummary struct {
 	PulledAt    time.Time `json:"pulled_at"`
 }
 
-// ListImages returns distinct images for an environment, showing the most
-// recent pull for each. If environment is "global" or empty, returns images
-// from all environments.
+// ListImages returns distinct images showing the most recent pull for each.
 func (s *Store) ListImages(environment string) ([]ImageSummary, error) {
-	var q string
-	var args []any
-	if environment == "" || environment == "global" {
-		q = `SELECT image, digest, environment, pulled_at
-		     FROM image_pulls
-		     WHERE id IN (
-		         SELECT MAX(id) FROM image_pulls GROUP BY image, environment
-		     )
-		     ORDER BY image, environment`
-	} else {
-		q = `SELECT image, digest, environment, pulled_at
-		     FROM image_pulls
-		     WHERE environment = ? AND id IN (
-		         SELECT MAX(id) FROM image_pulls WHERE environment = ? GROUP BY image
-		     )
-		     ORDER BY image`
-		args = []any{environment, environment}
-	}
+	q := `SELECT image, digest, environment, pulled_at
+	      FROM image_pulls
+	      WHERE id IN (
+	          SELECT MAX(id) FROM image_pulls GROUP BY image, environment
+	      )
+	      ORDER BY image, environment`
 
-	rows, err := s.db.Query(q, args...)
+	rows, err := s.db.Query(q)
 	if err != nil {
 		return nil, err
 	}
@@ -413,16 +399,12 @@ func (s *Store) ImagePullHistory(imageName string, limit int, environment string
 	return pulls, rows.Err()
 }
 
-// IsImageAllowed returns true if the image has been pulled in the given environment
-// or in the global environment.
-func (s *Store) IsImageAllowed(imageName, environment string) (bool, error) {
-	if environment == "" {
-		environment = "global"
-	}
+// IsImageAllowed returns true if the image has been pulled in any environment.
+func (s *Store) IsImageAllowed(imageName string) (bool, error) {
 	var count int
 	err := s.db.QueryRow(
-		`SELECT COUNT(*) FROM image_pulls WHERE image = ? AND (environment = ? OR environment = 'global')`,
-		imageName, environment,
+		`SELECT COUNT(*) FROM image_pulls WHERE image = ?`,
+		imageName,
 	).Scan(&count)
 	return count > 0, err
 }

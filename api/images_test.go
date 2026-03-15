@@ -44,7 +44,7 @@ func TestListImages(t *testing.T) {
 		t.Errorf("expected 2 images, got %d", len(result.Images))
 	}
 
-	// Filter by environment
+	// Environment param is ignored — all images returned
 	req = httptest.NewRequest(http.MethodGet, "/images?environment=staging", nil)
 	rec = httptest.NewRecorder()
 	c = e.NewContext(req, rec)
@@ -52,8 +52,8 @@ func TestListImages(t *testing.T) {
 	handler(c)
 
 	json.Unmarshal(rec.Body.Bytes(), &result)
-	if len(result.Images) != 1 {
-		t.Errorf("expected 1 staging image, got %d", len(result.Images))
+	if len(result.Images) != 2 {
+		t.Errorf("expected 2 images (no env filtering), got %d", len(result.Images))
 	}
 }
 

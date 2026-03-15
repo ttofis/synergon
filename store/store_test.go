@@ -179,8 +179,8 @@ func TestListImages(t *testing.T) {
 	s.RecordImagePull("nginx:latest", "sha256:bbb", "staging", 7)
 	s.RecordImagePull("alpine:latest", "sha256:ccc", "global", 7) // newer digest
 
-	// List all
-	all, err := s.ListImages("global")
+	// List all — environment param is ignored, all images returned
+	all, err := s.ListImages("")
 	if err != nil {
 		t.Fatalf("ListImages: %v", err)
 	}
@@ -195,16 +195,13 @@ func TestListImages(t *testing.T) {
 		}
 	}
 
-	// Filter by staging
-	staging, err := s.ListImages("staging")
+	// Passing an environment still returns all images
+	allAgain, err := s.ListImages("staging")
 	if err != nil {
 		t.Fatalf("ListImages staging: %v", err)
 	}
-	if len(staging) != 1 {
-		t.Fatalf("expected 1 staging image, got %d", len(staging))
-	}
-	if staging[0].Image != "nginx:latest" {
-		t.Errorf("expected nginx:latest, got %s", staging[0].Image)
+	if len(allAgain) != 2 {
+		t.Fatalf("expected 2 images regardless of environment filter, got %d", len(allAgain))
 	}
 }
 
@@ -286,10 +283,9 @@ func TestImagePullHistoryDefaultLimit(t *testing.T) {
 
 func TestIsImageAllowed(t *testing.T) {
 	s := tempStore(t)
-	s.CreateEnvironment("staging")
 
 	// Not pulled yet
-	allowed, err := s.IsImageAllowed("alpine:latest", "global")
+	allowed, err := s.IsImageAllowed("alpine:latest")
 	if err != nil {
 		t.Fatalf("IsImageAllowed: %v", err)
 	}
@@ -297,46 +293,19 @@ func TestIsImageAllowed(t *testing.T) {
 		t.Error("expected not allowed before any pull")
 	}
 
-	// Pull in global
-	s.RecordImagePull("alpine:latest", "sha256:aaa", "global", 7)
+	// Pull in any environment
+	s.RecordImagePull("alpine:latest", "sha256:aaa", "staging", 7)
 
-	// Should be allowed in global
-	allowed, _ = s.IsImageAllowed("alpine:latest", "global")
+	// Should be allowed regardless of which environment it was pulled in
+	allowed, _ = s.IsImageAllowed("alpine:latest")
 	if !allowed {
-		t.Error("expected allowed in global after pull")
-	}
-
-	// Should also be allowed in staging (global applies everywhere)
-	allowed, _ = s.IsImageAllowed("alpine:latest", "staging")
-	if !allowed {
-		t.Error("expected allowed in staging via global pull")
+		t.Error("expected allowed after pull")
 	}
 
 	// Different image should still be disallowed
-	allowed, _ = s.IsImageAllowed("ubuntu:latest", "global")
+	allowed, _ = s.IsImageAllowed("ubuntu:latest")
 	if allowed {
 		t.Error("expected ubuntu not allowed")
-	}
-}
-
-func TestIsImageAllowedEnvironmentScoped(t *testing.T) {
-	s := tempStore(t)
-	s.CreateEnvironment("staging")
-	s.CreateEnvironment("prod")
-
-	// Pull in staging only
-	s.RecordImagePull("myapp:latest", "sha256:aaa", "staging", 7)
-
-	// Allowed in staging
-	allowed, _ := s.IsImageAllowed("myapp:latest", "staging")
-	if !allowed {
-		t.Error("expected allowed in staging")
-	}
-
-	// NOT allowed in prod (only global + prod are checked)
-	allowed, _ = s.IsImageAllowed("myapp:latest", "prod")
-	if allowed {
-		t.Error("expected NOT allowed in prod")
 	}
 }
 
