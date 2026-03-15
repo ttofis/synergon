@@ -129,7 +129,7 @@ You can also use environment variables (`LAUNCHER_HOST`, `LAUNCHER_TOKEN`) or fl
 launcher status
 
 # Run a container
-launcher containers run --image alpine:latest --memory 256 --cpus 1 -- echo hello
+launcher containers run alpine:latest --memory 256 --cpus 1 -- echo hello
 
 # List running containers
 launcher containers list
@@ -138,28 +138,28 @@ launcher containers list
 launcher containers rm <container-id>
 
 # Pull an image
-launcher images pull --image alpine:latest
+launcher images pull alpine:latest
 
 # List image tags
-launcher images tags --image alpine
+launcher images tags alpine
 
 # Manage environments
 launcher environments list
-launcher environments create --name staging
+launcher environments create staging
 launcher environments rm staging
 
 # Manage secrets within an environment
-launcher secrets list --environment staging
-launcher secrets set --environment staging --key DB_HOST --value db.internal
+launcher secrets list staging
+launcher secrets set staging DB_HOST db.internal
 
 # Manage private registries
 launcher registries list
-launcher registries add --host ghcr.io --username user --password token
-launcher registries rm --host ghcr.io
+launcher registries add ghcr.io --username user --password token
+launcher registries rm ghcr.io
 
 # Set up image polling
 launcher images polls list
-launcher images polls create --image myapp:latest --interval 300
+launcher images polls create myapp:latest --interval 300
 
 # View logs
 launcher logs --limit 20

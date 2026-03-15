@@ -24,26 +24,63 @@ func containersCommand() *cli.Command {
 					if err != nil {
 						return err
 					}
-					printJSON(data)
+					var containers []struct {
+						ContainerID string  `json:"container_id"`
+						Name        string  `json:"name"`
+						Image       string  `json:"image"`
+						Command     string  `json:"command"`
+						State       string  `json:"state"`
+						Status      string  `json:"status"`
+						Environment string  `json:"environment"`
+						CreatedAt   float64 `json:"created_at"`
+					}
+					if err := mustUnmarshal(data, &containers); err != nil {
+						return err
+					}
+					rows := make([][]string, len(containers))
+					for i, ct := range containers {
+						name := ct.Name
+						if name == "" {
+							name = "-"
+						}
+						rows[i] = []string{
+							truncate(ct.ContainerID, 12),
+							name,
+							ct.Image,
+							ct.State,
+							ct.Status,
+							ct.Environment,
+							fmtUnix(ct.CreatedAt),
+						}
+					}
+					printTable([]string{"CONTAINER ID", "NAME", "IMAGE", "STATE", "STATUS", "ENVIRONMENT", "CREATED"}, rows)
 					return nil
 				},
 			},
 			{
-				Name:  "run",
-				Usage: "Run a new container",
+				Name:      "run",
+				Usage:     "Run a new container",
+				ArgsUsage: "<image> [-- command ...]",
 				Flags: []cli.Flag{
-					&cli.StringFlag{Name: "image", Aliases: []string{"i"}, Required: true, Usage: "Container image"},
 					&cli.StringFlag{Name: "name", Aliases: []string{"n"}, Usage: "Container name (must be unique among running containers)"},
 					&cli.StringFlag{Name: "environment", Aliases: []string{"e"}, Usage: "Environment name"},
 					&cli.IntFlag{Name: "timeout", Usage: "Timeout in seconds (0 = none)"},
 					&cli.Int64Flag{Name: "memory", Aliases: []string{"m"}, Required: true, Usage: "Memory in MB"},
 					&cli.Int64Flag{Name: "cpus", Required: true, Usage: "Number of CPUs"},
 				},
-				ArgsUsage: "[-- command ...]",
 				Action: func(c *cli.Context) error {
+					image := c.Args().First()
+					if image == "" {
+						return fmt.Errorf("image name required")
+					}
+					// Everything after the image arg is the command
+					var cmd []string
+					if c.NArg() > 1 {
+						cmd = c.Args().Slice()[1:]
+					}
 					data, err := clientFromCtx(c).RunContainer(RunContainerRequest{
-						Image:       c.String("image"),
-						Command:     c.Args().Slice(),
+						Image:       image,
+						Command:     cmd,
 						Name:        c.String("name"),
 						Environment: c.String("environment"),
 						TimeoutSec:  c.Int("timeout"),
@@ -53,24 +90,35 @@ func containersCommand() *cli.Command {
 					if err != nil {
 						return err
 					}
-					printJSON(data)
+					var resp struct {
+						ContainerID string `json:"container_id"`
+						LogID       int64  `json:"log_id"`
+					}
+					if err := mustUnmarshal(data, &resp); err != nil {
+						return err
+					}
+					printKV(
+						"Container", resp.ContainerID,
+						"Log ID", fmt.Sprintf("%d", resp.LogID),
+					)
 					return nil
 				},
 			},
 			{
-				Name:    "remove",
-				Aliases: []string{"rm"},
-				Usage:   "Remove a container by ID or name",
+				Name:      "remove",
+				Aliases:   []string{"rm"},
+				Usage:     "Remove a container by ID or name",
+				ArgsUsage: "<container>",
 				Action: func(c *cli.Context) error {
 					id := c.Args().First()
 					if id == "" {
 						return fmt.Errorf("container ID or name required")
 					}
-					data, err := clientFromCtx(c).RemoveContainer(id)
+					_, err := clientFromCtx(c).RemoveContainer(id)
 					if err != nil {
 						return err
 					}
-					printJSON(data)
+					printOK(fmt.Sprintf("Removed %s", id))
 					return nil
 				},
 			},
@@ -85,7 +133,13 @@ func containersCommand() *cli.Command {
 					if err != nil {
 						return err
 					}
-					printJSON(data)
+					var resp struct {
+						Count int `json:"count"`
+					}
+					if err := mustUnmarshal(data, &resp); err != nil {
+						return err
+					}
+					printOK(fmt.Sprintf("Removed %d container(s)", resp.Count))
 					return nil
 				},
 			},

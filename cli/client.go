@@ -72,16 +72,6 @@ func (cl *Client) do(method, path string, body any) ([]byte, error) {
 	return data, nil
 }
 
-func printJSON(data []byte) {
-	var v any
-	if err := json.Unmarshal(data, &v); err != nil {
-		fmt.Println(string(data))
-		return
-	}
-	out, _ := json.MarshalIndent(v, "", "  ")
-	fmt.Println(string(out))
-}
-
 // query builds a path with optional query parameters, skipping empty values.
 func query(path string, params ...string) string {
 	q := url.Values{}

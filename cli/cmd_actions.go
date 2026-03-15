@@ -1,6 +1,10 @@
 package main
 
-import "github.com/urfave/cli/v2"
+import (
+	"fmt"
+
+	"github.com/urfave/cli/v2"
+)
 
 func actionsCommand() *cli.Command {
 	return &cli.Command{
@@ -15,7 +19,29 @@ func actionsCommand() *cli.Command {
 			if err != nil {
 				return err
 			}
-			printJSON(data)
+			var actions []struct {
+				ID          int64  `json:"id"`
+				Action      string `json:"action"`
+				Detail      string `json:"detail"`
+				IP          string `json:"ip"`
+				Environment string `json:"environment"`
+				CreatedAt   string `json:"created_at"`
+			}
+			if err := mustUnmarshal(data, &actions); err != nil {
+				return err
+			}
+			rows := make([][]string, len(actions))
+			for i, a := range actions {
+				rows[i] = []string{
+					fmt.Sprintf("%d", a.ID),
+					a.Action,
+					truncate(a.Detail, 40),
+					a.Environment,
+					a.IP,
+					fmtTime(a.CreatedAt),
+				}
+			}
+			printTable([]string{"ID", "ACTION", "DETAIL", "ENVIRONMENT", "IP", "TIME"}, rows)
 			return nil
 		},
 	}

@@ -13,9 +13,10 @@ func secretsCommand() *cli.Command {
 		Usage:   "Manage environment secrets",
 		Subcommands: []*cli.Command{
 			{
-				Name:    "list",
-				Aliases: []string{"ls"},
-				Usage:   "List secret keys in an environment",
+				Name:      "list",
+				Aliases:   []string{"ls"},
+				Usage:     "List secret keys in an environment",
+				ArgsUsage: "<environment>",
 				Action: func(c *cli.Context) error {
 					name := c.Args().First()
 					if name == "" {
@@ -25,47 +26,57 @@ func secretsCommand() *cli.Command {
 					if err != nil {
 						return err
 					}
-					printJSON(data)
+					var resp struct {
+						Keys []string `json:"keys"`
+					}
+					if err := mustUnmarshal(data, &resp); err != nil {
+						return err
+					}
+					if len(resp.Keys) == 0 {
+						fmt.Println("No secrets configured.")
+						return nil
+					}
+					for _, k := range resp.Keys {
+						fmt.Println(k)
+					}
 					return nil
 				},
 			},
 			{
-				Name:  "set",
-				Usage: "Set a secret in an environment",
-				Flags: []cli.Flag{
-					&cli.StringFlag{Name: "key", Aliases: []string{"k"}, Required: true, Usage: "Secret key"},
-					&cli.StringFlag{Name: "value", Aliases: []string{"v"}, Required: true, Usage: "Secret value"},
-				},
+				Name:      "set",
+				Usage:     "Set a secret in an environment",
+				ArgsUsage: "<environment> <key> <value>",
 				Action: func(c *cli.Context) error {
-					name := c.Args().First()
-					if name == "" {
-						return fmt.Errorf("environment name required as first argument")
+					if c.NArg() < 3 {
+						return fmt.Errorf("usage: secrets set <environment> <key> <value>")
 					}
-					data, err := clientFromCtx(c).SetSecret(name, c.String("key"), c.String("value"))
+					env := c.Args().Get(0)
+					key := c.Args().Get(1)
+					value := c.Args().Get(2)
+					_, err := clientFromCtx(c).SetSecret(env, key, value)
 					if err != nil {
 						return err
 					}
-					printJSON(data)
+					printOK(fmt.Sprintf("Set %s in %s", key, env))
 					return nil
 				},
 			},
 			{
-				Name:    "remove",
-				Aliases: []string{"rm"},
-				Usage:   "Remove a secret from an environment",
-				Flags: []cli.Flag{
-					&cli.StringFlag{Name: "key", Aliases: []string{"k"}, Required: true, Usage: "Secret key"},
-				},
+				Name:      "remove",
+				Aliases:   []string{"rm"},
+				Usage:     "Remove a secret from an environment",
+				ArgsUsage: "<environment> <key>",
 				Action: func(c *cli.Context) error {
-					name := c.Args().First()
-					if name == "" {
-						return fmt.Errorf("environment name required as first argument")
+					if c.NArg() < 2 {
+						return fmt.Errorf("usage: secrets rm <environment> <key>")
 					}
-					data, err := clientFromCtx(c).RemoveSecret(name, c.String("key"))
+					env := c.Args().Get(0)
+					key := c.Args().Get(1)
+					_, err := clientFromCtx(c).RemoveSecret(env, key)
 					if err != nil {
 						return err
 					}
-					printJSON(data)
+					printOK(fmt.Sprintf("Removed %s from %s", key, env))
 					return nil
 				},
 			},

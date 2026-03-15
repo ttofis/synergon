@@ -1,6 +1,10 @@
 package main
 
-import "github.com/urfave/cli/v2"
+import (
+	"fmt"
+
+	"github.com/urfave/cli/v2"
+)
 
 func statusCommand() *cli.Command {
 	return &cli.Command{
@@ -11,7 +15,37 @@ func statusCommand() *cli.Command {
 			if err != nil {
 				return err
 			}
-			printJSON(data)
+			var s struct {
+				TotalCPUs             int64 `json:"total_cpus"`
+				TotalMemMB            int64 `json:"total_mem_mb"`
+				DedicatedCPUs         int64 `json:"dedicated_cpus"`
+				DedicatedCPUsAlloc    int64 `json:"dedicated_cpus_allocated"`
+				SharedCPUs            int64 `json:"shared_cpus"`
+				DedicatedMemMB        int64 `json:"dedicated_mem_mb"`
+				DedicatedMemMBAlloc   int64 `json:"dedicated_mem_mb_allocated"`
+				SharedMemMB           int64 `json:"shared_mem_mb"`
+				SharedMemMBAlloc      int64 `json:"shared_mem_mb_allocated"`
+				Running               int   `json:"running"`
+				MaxContainers         int   `json:"max_containers"`
+			}
+			if err := mustUnmarshal(data, &s); err != nil {
+				return err
+			}
+
+			maxStr := "unlimited"
+			if s.MaxContainers > 0 {
+				maxStr = fmt.Sprintf("%d", s.MaxContainers)
+			}
+
+			printKV(
+				"Running containers", fmt.Sprintf("%d / %s", s.Running, maxStr),
+				"Total CPUs", fmt.Sprintf("%d", s.TotalCPUs),
+				"Total memory", fmt.Sprintf("%d MB", s.TotalMemMB),
+				"Dedicated CPUs", fmt.Sprintf("%d / %d used", s.DedicatedCPUsAlloc, s.DedicatedCPUs),
+				"Dedicated memory", fmt.Sprintf("%d / %d MB used", s.DedicatedMemMBAlloc, s.DedicatedMemMB),
+				"Shared CPUs", fmt.Sprintf("%d", s.SharedCPUs),
+				"Shared memory", fmt.Sprintf("%d / %d MB used", s.SharedMemMBAlloc, s.SharedMemMB),
+			)
 			return nil
 		},
 	}

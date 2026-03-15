@@ -21,39 +21,55 @@ func environmentsCommand() *cli.Command {
 					if err != nil {
 						return err
 					}
-					printJSON(data)
-					return nil
-				},
-			},
-			{
-				Name:  "create",
-				Usage: "Create an environment",
-				Flags: []cli.Flag{
-					&cli.StringFlag{Name: "name", Aliases: []string{"n"}, Required: true, Usage: "Environment name"},
-				},
-				Action: func(c *cli.Context) error {
-					data, err := clientFromCtx(c).CreateEnvironment(c.String("name"))
-					if err != nil {
+					var resp struct {
+						Environments []struct {
+							Name      string `json:"name"`
+							CreatedAt string `json:"created_at"`
+						} `json:"environments"`
+					}
+					if err := mustUnmarshal(data, &resp); err != nil {
 						return err
 					}
-					printJSON(data)
+					rows := make([][]string, len(resp.Environments))
+					for i, env := range resp.Environments {
+						rows[i] = []string{env.Name, fmtTime(env.CreatedAt)}
+					}
+					printTable([]string{"NAME", "CREATED"}, rows)
 					return nil
 				},
 			},
 			{
-				Name:    "remove",
-				Aliases: []string{"rm"},
-				Usage:   "Delete an environment",
+				Name:      "create",
+				Usage:     "Create an environment",
+				ArgsUsage: "<name>",
 				Action: func(c *cli.Context) error {
 					name := c.Args().First()
 					if name == "" {
 						return fmt.Errorf("environment name required")
 					}
-					data, err := clientFromCtx(c).RemoveEnvironment(name)
+					_, err := clientFromCtx(c).CreateEnvironment(name)
 					if err != nil {
 						return err
 					}
-					printJSON(data)
+					printOK(fmt.Sprintf("Created environment %q", name))
+					return nil
+				},
+			},
+			{
+				Name:      "remove",
+				Aliases:   []string{"rm"},
+				Usage:     "Delete an environment",
+				ArgsUsage: "<name>",
+				Action: func(c *cli.Context) error {
+					name := c.Args().First()
+					if name == "" {
+						return fmt.Errorf("environment name required")
+					}
+					_, err := clientFromCtx(c).RemoveEnvironment(name)
+					if err != nil {
+						return err
+					}
+					printOK(fmt.Sprintf("Removed environment %q", name))
 					return nil
 				},
 			},
