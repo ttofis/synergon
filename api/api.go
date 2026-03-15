@@ -17,8 +17,8 @@ import (
 )
 
 // recordAction is a helper that inserts an action and returns its ID.
-func recordAction(s *store.Store, c echo.Context, action, detail string) int64 {
-	id, err := s.InsertAction(action, detail, c.RealIP())
+func recordAction(s *store.Store, c echo.Context, action, detail, environment string) int64 {
+	id, err := s.InsertAction(action, detail, c.RealIP(), environment)
 	if err != nil {
 		slog.Error("failed to record action", "action", action, "error", err)
 	}
@@ -45,10 +45,20 @@ func New(cfg *config.Config, mgr *docker.Manager, s *store.Store, sec *secrets.E
 	api.POST("/images/revert", revertImage(mgr, s))
 	api.GET("/images/tags", listImageTags(mgr, s))
 
-	// Registry auth
+	// Registry auth (stored in internal-registries environment)
 	api.PUT("/registries", setRegistryAuth(mgr, sec, s))
 	api.DELETE("/registries", deleteRegistryAuth(sec, s))
 	api.GET("/registries", listRegistries(sec, s))
+
+	// Environments
+	api.POST("/environments", createEnvironment(s))
+	api.GET("/environments", listEnvironments(s))
+	api.DELETE("/environments/:name", deleteEnvironment(s, sec))
+
+	// Environment secrets (env vars)
+	api.PUT("/environments/:name/secrets", setEnvVar(sec, s))
+	api.DELETE("/environments/:name/secrets", deleteEnvVar(sec, s))
+	api.GET("/environments/:name/secrets", listEnvVars(sec, s))
 
 	// Status
 	api.GET("/status", status(mgr, s))
@@ -78,6 +88,10 @@ func tokenAuth(token string) echo.MiddlewareFunc {
 	}
 }
 
+// ---------------------------------------------------------------------------
+// Containers
+// ---------------------------------------------------------------------------
+
 // POST /containers/run
 func runContainer(mgr *docker.Manager, s *store.Store) echo.HandlerFunc {
 	return func(c echo.Context) error {
@@ -85,8 +99,11 @@ func runContainer(mgr *docker.Manager, s *store.Store) echo.HandlerFunc {
 		if err := c.Bind(&req); err != nil {
 			return c.JSON(http.StatusBadRequest, map[string]string{"error": err.Error()})
 		}
+		if req.Environment == "" {
+			req.Environment = "global"
+		}
 
-		req.ActionID = recordAction(s, c, "containers.run", req.Image)
+		req.ActionID = recordAction(s, c, "containers.run", req.Image, req.Environment)
 
 		resp, err := mgr.Run(c.Request().Context(), req)
 		if err != nil {
@@ -96,12 +113,13 @@ func runContainer(mgr *docker.Manager, s *store.Store) echo.HandlerFunc {
 	}
 }
 
-// GET /containers
+// GET /containers?environment=
 func listContainers(mgr *docker.Manager, s *store.Store) echo.HandlerFunc {
 	return func(c echo.Context) error {
-		recordAction(s, c, "containers.list", "")
+		env := c.QueryParam("environment")
+		recordAction(s, c, "containers.list", "", env)
 
-		containers, err := mgr.ListRunning(c.Request().Context())
+		containers, err := mgr.ListRunning(c.Request().Context(), env)
 		if err != nil {
 			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		}
@@ -109,43 +127,86 @@ func listContainers(mgr *docker.Manager, s *store.Store) echo.HandlerFunc {
 	}
 }
 
-// POST /images/pull  { "image": "alpine:latest" }
-func pullImage(mgr *docker.Manager, s *store.Store) echo.HandlerFunc {
+// DELETE /containers/:id
+func deleteContainer(mgr *docker.Manager, s *store.Store) echo.HandlerFunc {
 	return func(c echo.Context) error {
-		var body struct {
-			Image string `json:"image"`
-		}
-		if err := c.Bind(&body); err != nil || body.Image == "" {
-			return c.JSON(http.StatusBadRequest, map[string]string{"error": "image is required"})
-		}
+		id := c.Param("id")
+		recordAction(s, c, "containers.delete", id, "")
 
-		recordAction(s, c, "images.pull", body.Image)
-
-		digest, err := mgr.PullImage(c.Request().Context(), body.Image)
-		if err != nil {
-			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		if err := mgr.Delete(c.Request().Context(), id); err != nil {
+			return c.JSON(http.StatusConflict, map[string]string{"error": err.Error()})
 		}
-		return c.JSON(http.StatusOK, map[string]string{"status": "pulled", "image": body.Image, "digest": digest})
+		return c.JSON(http.StatusOK, map[string]string{"status": "stopped", "container_id": id})
 	}
 }
 
-// POST /images/revert  { "image": "alpine:latest" }
-func revertImage(mgr *docker.Manager, s *store.Store) echo.HandlerFunc {
+// DELETE /containers?environment=
+func deleteAllContainers(mgr *docker.Manager, s *store.Store) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		env := c.QueryParam("environment")
+		recordAction(s, c, "containers.delete_all", "", env)
+
+		stopped, err := mgr.DeleteAll(c.Request().Context(), env)
+		if err != nil {
+			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		}
+		return c.JSON(http.StatusOK, map[string]any{"status": "stopped", "count": stopped})
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Images
+// ---------------------------------------------------------------------------
+
+// POST /images/pull  { "image": "alpine:latest", "environment": "staging" }
+func pullImage(mgr *docker.Manager, s *store.Store) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		var body struct {
-			Image string `json:"image"`
+			Image       string `json:"image"`
+			Environment string `json:"environment"`
 		}
 		if err := c.Bind(&body); err != nil || body.Image == "" {
 			return c.JSON(http.StatusBadRequest, map[string]string{"error": "image is required"})
 		}
+		if body.Environment == "" {
+			body.Environment = "global"
+		}
 
-		recordAction(s, c, "images.revert", body.Image)
+		recordAction(s, c, "images.pull", body.Image, body.Environment)
 
-		digest, err := mgr.RevertImage(c.Request().Context(), body.Image)
+		digest, err := mgr.PullImage(c.Request().Context(), body.Image, body.Environment)
+		if err != nil {
+			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		}
+		return c.JSON(http.StatusOK, map[string]string{
+			"status": "pulled", "image": body.Image, "digest": digest, "environment": body.Environment,
+		})
+	}
+}
+
+// POST /images/revert  { "image": "alpine:latest", "environment": "staging" }
+func revertImage(mgr *docker.Manager, s *store.Store) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		var body struct {
+			Image       string `json:"image"`
+			Environment string `json:"environment"`
+		}
+		if err := c.Bind(&body); err != nil || body.Image == "" {
+			return c.JSON(http.StatusBadRequest, map[string]string{"error": "image is required"})
+		}
+		if body.Environment == "" {
+			body.Environment = "global"
+		}
+
+		recordAction(s, c, "images.revert", body.Image, body.Environment)
+
+		digest, err := mgr.RevertImage(c.Request().Context(), body.Image, body.Environment)
 		if err != nil {
 			return c.JSON(http.StatusConflict, map[string]string{"error": err.Error()})
 		}
-		return c.JSON(http.StatusOK, map[string]string{"status": "reverted", "image": body.Image, "digest": digest})
+		return c.JSON(http.StatusOK, map[string]string{
+			"status": "reverted", "image": body.Image, "digest": digest, "environment": body.Environment,
+		})
 	}
 }
 
@@ -157,7 +218,7 @@ func listImageTags(mgr *docker.Manager, s *store.Store) echo.HandlerFunc {
 			return c.JSON(http.StatusBadRequest, map[string]string{"error": "image query param required"})
 		}
 
-		recordAction(s, c, "images.tags", img)
+		recordAction(s, c, "images.tags", img, "")
 
 		tags, err := mgr.ListImageTags(c.Request().Context(), img)
 		if err != nil {
@@ -167,78 +228,11 @@ func listImageTags(mgr *docker.Manager, s *store.Store) echo.HandlerFunc {
 	}
 }
 
-// DELETE /containers/:id
-func deleteContainer(mgr *docker.Manager, s *store.Store) echo.HandlerFunc {
-	return func(c echo.Context) error {
-		id := c.Param("id")
-		recordAction(s, c, "containers.delete", id)
+// ---------------------------------------------------------------------------
+// Registry auth (global, stored in "internal-registries" environment)
+// ---------------------------------------------------------------------------
 
-		if err := mgr.Delete(c.Request().Context(), id); err != nil {
-			return c.JSON(http.StatusConflict, map[string]string{"error": err.Error()})
-		}
-		return c.JSON(http.StatusOK, map[string]string{"status": "stopped", "container_id": id})
-	}
-}
-
-// DELETE /containers
-func deleteAllContainers(mgr *docker.Manager, s *store.Store) echo.HandlerFunc {
-	return func(c echo.Context) error {
-		recordAction(s, c, "containers.delete_all", "")
-
-		stopped, err := mgr.DeleteAll(c.Request().Context())
-		if err != nil {
-			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
-		}
-		return c.JSON(http.StatusOK, map[string]any{"status": "stopped", "count": stopped})
-	}
-}
-
-// GET /status
-func status(mgr *docker.Manager, s *store.Store) echo.HandlerFunc {
-	return func(c echo.Context) error {
-		recordAction(s, c, "status", "")
-		return c.JSON(http.StatusOK, mgr.ResourceStatus())
-	}
-}
-
-// GET /logs?limit=50
-func logs(s *store.Store) echo.HandlerFunc {
-	return func(c echo.Context) error {
-		recordAction(s, c, "logs", "")
-
-		limit := 50
-		if v := c.QueryParam("limit"); v != "" {
-			if n, err := strconv.Atoi(v); err == nil && n > 0 {
-				limit = n
-			}
-		}
-		entries, err := s.RecentLogs(limit)
-		if err != nil {
-			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
-		}
-		return c.JSON(http.StatusOK, entries)
-	}
-}
-
-// GET /actions?limit=50
-func actions(s *store.Store) echo.HandlerFunc {
-	return func(c echo.Context) error {
-		limit := 50
-		if v := c.QueryParam("limit"); v != "" {
-			if n, err := strconv.Atoi(v); err == nil && n > 0 {
-				limit = n
-			}
-		}
-		entries, err := s.RecentActions(limit)
-		if err != nil {
-			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
-		}
-		return c.JSON(http.StatusOK, entries)
-	}
-}
-
-// PUT /registries  { "host": "ghcr.io", "username": "x", "password": "y" }
-// Also accepts identity_token or registry_token instead of username/password.
+// PUT /registries
 func setRegistryAuth(mgr *docker.Manager, sec *secrets.Engine, s *store.Store) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		var body docker.RegistryCredentials
@@ -257,14 +251,14 @@ func setRegistryAuth(mgr *docker.Manager, sec *secrets.Engine, s *store.Store) e
 			})
 		}
 
-		recordAction(s, c, "registries.set", body.Host)
+		recordAction(s, c, "registries.set", body.Host, "")
 
 		if err := mgr.TestRegistryAuth(c.Request().Context(), body); err != nil {
 			return c.JSON(http.StatusUnauthorized, map[string]string{"error": err.Error()})
 		}
 
 		creds, _ := json.Marshal(body)
-		if err := sec.Put("registry:"+body.Host, string(creds)); err != nil {
+		if err := sec.Put("internal-registries", "registry:"+body.Host, string(creds)); err != nil {
 			slog.Error("failed to store registry credentials", "host", body.Host, "error", err)
 			return c.JSON(http.StatusInternalServerError, map[string]string{"error": "failed to store credentials"})
 		}
@@ -282,9 +276,9 @@ func deleteRegistryAuth(sec *secrets.Engine, s *store.Store) echo.HandlerFunc {
 			return c.JSON(http.StatusBadRequest, map[string]string{"error": "host is required"})
 		}
 
-		recordAction(s, c, "registries.delete", body.Host)
+		recordAction(s, c, "registries.delete", body.Host, "")
 
-		if err := sec.Delete("registry:" + body.Host); err != nil {
+		if err := sec.Delete("internal-registries", "registry:"+body.Host); err != nil {
 			slog.Error("failed to delete registry credentials", "host", body.Host, "error", err)
 			return c.JSON(http.StatusInternalServerError, map[string]string{"error": "failed to delete credentials"})
 		}
@@ -295,9 +289,9 @@ func deleteRegistryAuth(sec *secrets.Engine, s *store.Store) echo.HandlerFunc {
 // GET /registries
 func listRegistries(sec *secrets.Engine, s *store.Store) echo.HandlerFunc {
 	return func(c echo.Context) error {
-		recordAction(s, c, "registries.list", "")
+		recordAction(s, c, "registries.list", "", "")
 
-		names, err := sec.List()
+		names, err := sec.List("internal-registries")
 		if err != nil {
 			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		}
@@ -309,5 +303,197 @@ func listRegistries(sec *secrets.Engine, s *store.Store) echo.HandlerFunc {
 			}
 		}
 		return c.JSON(http.StatusOK, map[string]any{"registries": hosts})
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Environments
+// ---------------------------------------------------------------------------
+
+// POST /environments  { "name": "staging" }
+func createEnvironment(s *store.Store) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		var body struct {
+			Name string `json:"name"`
+		}
+		if err := c.Bind(&body); err != nil || body.Name == "" {
+			return c.JSON(http.StatusBadRequest, map[string]string{"error": "name is required"})
+		}
+
+		if err := s.CreateEnvironment(body.Name); err != nil {
+			return c.JSON(http.StatusConflict, map[string]string{"error": err.Error()})
+		}
+
+		recordAction(s, c, "environments.create", body.Name, body.Name)
+		return c.JSON(http.StatusCreated, map[string]string{"status": "created", "environment": body.Name})
+	}
+}
+
+// GET /environments
+func listEnvironments(s *store.Store) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		envs, err := s.ListEnvironments()
+		if err != nil {
+			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		}
+		return c.JSON(http.StatusOK, map[string]any{"environments": envs})
+	}
+}
+
+// DELETE /environments/:name
+func deleteEnvironment(s *store.Store, sec *secrets.Engine) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		name := c.Param("name")
+
+		recordAction(s, c, "environments.delete", name, "")
+
+		// Clean up secrets for this environment
+		if err := sec.DeleteByEnvironment(name); err != nil {
+			slog.Error("failed to delete env secrets", "environment", name, "error", err)
+		}
+
+		if err := s.DeleteEnvironment(name); err != nil {
+			return c.JSON(http.StatusConflict, map[string]string{"error": err.Error()})
+		}
+		return c.JSON(http.StatusOK, map[string]string{"status": "deleted", "environment": name})
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Environment secrets (env vars injected into containers)
+// ---------------------------------------------------------------------------
+
+// PUT /environments/:name/secrets  { "key": "DB_HOST", "value": "localhost" }
+func setEnvVar(sec *secrets.Engine, s *store.Store) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		envName := c.Param("name")
+		if strings.HasPrefix(envName, "internal") {
+			return c.JSON(http.StatusForbidden, map[string]string{"error": "cannot modify internal environments"})
+		}
+
+		var body struct {
+			Key   string `json:"key"`
+			Value string `json:"value"`
+		}
+		if err := c.Bind(&body); err != nil || body.Key == "" {
+			return c.JSON(http.StatusBadRequest, map[string]string{"error": "key is required"})
+		}
+
+		exists, err := s.EnvironmentExists(envName)
+		if err != nil {
+			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		}
+		if !exists {
+			return c.JSON(http.StatusNotFound, map[string]string{"error": "environment not found"})
+		}
+
+		recordAction(s, c, "secrets.set", body.Key, envName)
+
+		if err := sec.Put(envName, body.Key, body.Value); err != nil {
+			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		}
+		return c.JSON(http.StatusOK, map[string]string{
+			"status": "saved", "environment": envName, "key": body.Key,
+		})
+	}
+}
+
+// DELETE /environments/:name/secrets  { "key": "DB_HOST" }
+func deleteEnvVar(sec *secrets.Engine, s *store.Store) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		envName := c.Param("name")
+		if strings.HasPrefix(envName, "internal") {
+			return c.JSON(http.StatusForbidden, map[string]string{"error": "cannot modify internal environments"})
+		}
+
+		var body struct {
+			Key string `json:"key"`
+		}
+		if err := c.Bind(&body); err != nil || body.Key == "" {
+			return c.JSON(http.StatusBadRequest, map[string]string{"error": "key is required"})
+		}
+
+		recordAction(s, c, "secrets.delete", body.Key, envName)
+
+		if err := sec.Delete(envName, body.Key); err != nil {
+			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		}
+		return c.JSON(http.StatusOK, map[string]string{
+			"status": "deleted", "environment": envName, "key": body.Key,
+		})
+	}
+}
+
+// GET /environments/:name/secrets
+func listEnvVars(sec *secrets.Engine, s *store.Store) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		envName := c.Param("name")
+		if strings.HasPrefix(envName, "internal") {
+			return c.JSON(http.StatusForbidden, map[string]string{"error": "cannot access internal environments"})
+		}
+
+		exists, err := s.EnvironmentExists(envName)
+		if err != nil {
+			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		}
+		if !exists {
+			return c.JSON(http.StatusNotFound, map[string]string{"error": "environment not found"})
+		}
+
+		names, err := sec.List(envName)
+		if err != nil {
+			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		}
+		return c.JSON(http.StatusOK, map[string]any{"environment": envName, "keys": names})
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Status, Logs, Actions
+// ---------------------------------------------------------------------------
+
+// GET /status
+func status(mgr *docker.Manager, s *store.Store) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		recordAction(s, c, "status", "", "")
+		return c.JSON(http.StatusOK, mgr.ResourceStatus())
+	}
+}
+
+// GET /logs?limit=50&environment=
+func logs(s *store.Store) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		env := c.QueryParam("environment")
+		recordAction(s, c, "logs", "", env)
+
+		limit := 50
+		if v := c.QueryParam("limit"); v != "" {
+			if n, err := strconv.Atoi(v); err == nil && n > 0 {
+				limit = n
+			}
+		}
+		entries, err := s.RecentLogs(limit, env)
+		if err != nil {
+			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		}
+		return c.JSON(http.StatusOK, entries)
+	}
+}
+
+// GET /actions?limit=50&environment=
+func actions(s *store.Store) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		env := c.QueryParam("environment")
+		limit := 50
+		if v := c.QueryParam("limit"); v != "" {
+			if n, err := strconv.Atoi(v); err == nil && n > 0 {
+				limit = n
+			}
+		}
+		entries, err := s.RecentActions(limit, env)
+		if err != nil {
+			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		}
+		return c.JSON(http.StatusOK, entries)
 	}
 }

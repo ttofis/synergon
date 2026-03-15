@@ -6,8 +6,8 @@ import (
 	"embed"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
-
 
 	_ "github.com/mattn/go-sqlite3"
 	"github.com/pressly/goose/v3"
@@ -16,24 +16,39 @@ import (
 //go:embed migrations/*.sql
 var migrations embed.FS
 
-type Action struct {
-	ID        int64     `json:"id"`
-	Action    string    `json:"action"`
-	Detail    string    `json:"detail"`
-	IP        string    `json:"ip"`
+type Environment struct {
+	Name      string    `json:"name"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
-type ContainerLog struct {
+type Action struct {
 	ID          int64     `json:"id"`
-	ActionID    int64     `json:"action_id"`
-	ContainerID string    `json:"container_id"`
-	Image       string    `json:"image"`
-	Command     string    `json:"command"`
-	StartedAt   time.Time `json:"started_at"`
+	Action      string    `json:"action"`
+	Detail      string    `json:"detail"`
+	IP          string    `json:"ip"`
+	Environment string    `json:"environment"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+type ContainerLog struct {
+	ID          int64      `json:"id"`
+	ActionID    int64      `json:"action_id"`
+	ContainerID string     `json:"container_id"`
+	Image       string     `json:"image"`
+	Command     string     `json:"command"`
+	Environment string     `json:"environment"`
+	StartedAt   time.Time  `json:"started_at"`
 	FinishedAt  *time.Time `json:"finished_at,omitempty"`
-	DurationSec *float64  `json:"duration_sec,omitempty"`
-	ExitCode    *int      `json:"exit_code,omitempty"`
+	DurationSec *float64   `json:"duration_sec,omitempty"`
+	ExitCode    *int       `json:"exit_code,omitempty"`
+}
+
+type ImagePull struct {
+	ID          int64     `json:"id"`
+	Image       string    `json:"image"`
+	Digest      string    `json:"digest"`
+	Environment string    `json:"environment"`
+	PulledAt    time.Time `json:"pulled_at"`
 }
 
 type Store struct {
@@ -62,11 +77,82 @@ func New(path string) (*Store, error) {
 	return &Store{db: db}, nil
 }
 
+// ---------------------------------------------------------------------------
+// Environments
+// ---------------------------------------------------------------------------
+
+// CreateEnvironment creates a new environment. Names starting with "internal"
+// and "global" are reserved and cannot be created via this method.
+func (s *Store) CreateEnvironment(name string) error {
+	if name == "global" {
+		return fmt.Errorf("cannot create reserved environment %q", name)
+	}
+	if strings.HasPrefix(name, "internal") {
+		return fmt.Errorf("environment names starting with %q are reserved", "internal")
+	}
+	_, err := s.db.Exec(
+		`INSERT INTO environments (name, created_at) VALUES (?, ?)`,
+		name, time.Now().UTC(),
+	)
+	return err
+}
+
+// DeleteEnvironment deletes an environment and its associated image_pulls.
+// Secrets cleanup should be done via the secrets engine. "global" and "internal-*"
+// environments cannot be deleted.
+func (s *Store) DeleteEnvironment(name string) error {
+	if name == "global" {
+		return fmt.Errorf("cannot delete the global environment")
+	}
+	if strings.HasPrefix(name, "internal") {
+		return fmt.Errorf("cannot delete reserved environment %q", name)
+	}
+	// Clean up associated data
+	s.db.Exec(`DELETE FROM image_pulls WHERE environment = ?`, name)
+	_, err := s.db.Exec(`DELETE FROM environments WHERE name = ?`, name)
+	return err
+}
+
+// ListEnvironments returns all environments. Internal environments are excluded.
+func (s *Store) ListEnvironments() ([]Environment, error) {
+	rows, err := s.db.Query(
+		`SELECT name, created_at FROM environments WHERE name NOT LIKE 'internal%' ORDER BY name`,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var envs []Environment
+	for rows.Next() {
+		var e Environment
+		if err := rows.Scan(&e.Name, &e.CreatedAt); err != nil {
+			return nil, err
+		}
+		envs = append(envs, e)
+	}
+	return envs, rows.Err()
+}
+
+// EnvironmentExists returns true if the environment exists.
+func (s *Store) EnvironmentExists(name string) (bool, error) {
+	var count int
+	err := s.db.QueryRow(`SELECT COUNT(*) FROM environments WHERE name = ?`, name).Scan(&count)
+	return count > 0, err
+}
+
+// ---------------------------------------------------------------------------
+// Actions
+// ---------------------------------------------------------------------------
+
 // InsertAction records an API action and returns its ID.
-func (s *Store) InsertAction(action, detail, ip string) (int64, error) {
+func (s *Store) InsertAction(action, detail, ip, environment string) (int64, error) {
+	if environment == "" {
+		environment = "global"
+	}
 	res, err := s.db.Exec(
-		`INSERT INTO actions (action, detail, ip, created_at) VALUES (?, ?, ?, ?)`,
-		action, detail, ip, time.Now().UTC(),
+		`INSERT INTO actions (action, detail, ip, environment, created_at) VALUES (?, ?, ?, ?, ?)`,
+		action, detail, ip, environment, time.Now().UTC(),
 	)
 	if err != nil {
 		return 0, err
@@ -74,10 +160,51 @@ func (s *Store) InsertAction(action, detail, ip string) (int64, error) {
 	return res.LastInsertId()
 }
 
-func (s *Store) InsertLog(actionID int64, containerID, image, command string) (int64, error) {
+// RecentActions returns the last N actions (newest first).
+// If environment is "global" or empty, returns actions from all environments.
+func (s *Store) RecentActions(limit int, environment string) ([]Action, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+
+	var query string
+	var args []any
+	if environment == "" || environment == "global" {
+		query = `SELECT id, action, detail, ip, environment, created_at FROM actions ORDER BY id DESC LIMIT ?`
+		args = []any{limit}
+	} else {
+		query = `SELECT id, action, detail, ip, environment, created_at FROM actions WHERE environment = ? ORDER BY id DESC LIMIT ?`
+		args = []any{environment, limit}
+	}
+
+	rows, err := s.db.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var actions []Action
+	for rows.Next() {
+		var a Action
+		if err := rows.Scan(&a.ID, &a.Action, &a.Detail, &a.IP, &a.Environment, &a.CreatedAt); err != nil {
+			return nil, err
+		}
+		actions = append(actions, a)
+	}
+	return actions, rows.Err()
+}
+
+// ---------------------------------------------------------------------------
+// Container logs
+// ---------------------------------------------------------------------------
+
+func (s *Store) InsertLog(actionID int64, containerID, image, command, environment string) (int64, error) {
+	if environment == "" {
+		environment = "global"
+	}
 	res, err := s.db.Exec(
-		`INSERT INTO container_logs (action_id, container_id, image, command, started_at) VALUES (?, ?, ?, ?, ?)`,
-		actionID, containerID, image, command, time.Now().UTC(),
+		`INSERT INTO container_logs (action_id, container_id, image, command, environment, started_at) VALUES (?, ?, ?, ?, ?, ?)`,
+		actionID, containerID, image, command, environment, time.Now().UTC(),
 	)
 	if err != nil {
 		return 0, err
@@ -93,14 +220,26 @@ func (s *Store) FinishLog(id int64, exitCode int, finishedAt time.Time, duration
 	return err
 }
 
-func (s *Store) RecentLogs(limit int) ([]ContainerLog, error) {
+// RecentLogs returns the last N container logs (newest first).
+// If environment is "global" or empty, returns logs from all environments.
+func (s *Store) RecentLogs(limit int, environment string) ([]ContainerLog, error) {
 	if limit <= 0 {
 		limit = 50
 	}
-	rows, err := s.db.Query(
-		`SELECT id, action_id, container_id, image, command, started_at, finished_at, duration_sec, exit_code
-		 FROM container_logs ORDER BY id DESC LIMIT ?`, limit,
-	)
+
+	var query string
+	var args []any
+	if environment == "" || environment == "global" {
+		query = `SELECT id, action_id, container_id, image, command, environment, started_at, finished_at, duration_sec, exit_code
+		         FROM container_logs ORDER BY id DESC LIMIT ?`
+		args = []any{limit}
+	} else {
+		query = `SELECT id, action_id, container_id, image, command, environment, started_at, finished_at, duration_sec, exit_code
+		         FROM container_logs WHERE environment = ? ORDER BY id DESC LIMIT ?`
+		args = []any{environment, limit}
+	}
+
+	rows, err := s.db.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -110,7 +249,7 @@ func (s *Store) RecentLogs(limit int) ([]ContainerLog, error) {
 	for rows.Next() {
 		var l ContainerLog
 		if err := rows.Scan(&l.ID, &l.ActionID, &l.ContainerID, &l.Image, &l.Command,
-			&l.StartedAt, &l.FinishedAt, &l.DurationSec, &l.ExitCode); err != nil {
+			&l.Environment, &l.StartedAt, &l.FinishedAt, &l.DurationSec, &l.ExitCode); err != nil {
 			return nil, err
 		}
 		logs = append(logs, l)
@@ -118,39 +257,40 @@ func (s *Store) RecentLogs(limit int) ([]ContainerLog, error) {
 	return logs, rows.Err()
 }
 
-// ImagePull represents a recorded image pull.
-type ImagePull struct {
-	ID       int64     `json:"id"`
-	Image    string    `json:"image"`
-	Digest   string    `json:"digest"`
-	PulledAt time.Time `json:"pulled_at"`
-}
+// ---------------------------------------------------------------------------
+// Image pulls
+// ---------------------------------------------------------------------------
 
-// RecordImagePull records a pull and prunes old entries beyond the keep limit.
-func (s *Store) RecordImagePull(imageName, digest string, keepN int) error {
+// RecordImagePull records a pull within an environment and prunes old entries.
+func (s *Store) RecordImagePull(imageName, digest, environment string, keepN int) error {
+	if environment == "" {
+		environment = "global"
+	}
 	if _, err := s.db.Exec(
-		`INSERT INTO image_pulls (image, digest, pulled_at) VALUES (?, ?, ?)`,
-		imageName, digest, time.Now().UTC(),
+		`INSERT INTO image_pulls (image, digest, environment, pulled_at) VALUES (?, ?, ?, ?)`,
+		imageName, digest, environment, time.Now().UTC(),
 	); err != nil {
 		return err
 	}
 
-	// Delete all but the keepN most recent pulls for this image
 	_, err := s.db.Exec(`
-		DELETE FROM image_pulls WHERE image = ? AND id NOT IN (
-			SELECT id FROM image_pulls WHERE image = ? ORDER BY id DESC LIMIT ?
-		)`, imageName, imageName, keepN)
+		DELETE FROM image_pulls WHERE image = ? AND environment = ? AND id NOT IN (
+			SELECT id FROM image_pulls WHERE image = ? AND environment = ? ORDER BY id DESC LIMIT ?
+		)`, imageName, environment, imageName, environment, keepN)
 	return err
 }
 
-// ImagePullHistory returns the last N pulls for an image (newest first).
-func (s *Store) ImagePullHistory(imageName string, limit int) ([]ImagePull, error) {
+// ImagePullHistory returns the last N pulls for an image within an environment (newest first).
+func (s *Store) ImagePullHistory(imageName string, limit int, environment string) ([]ImagePull, error) {
 	if limit <= 0 {
 		limit = 7
 	}
+	if environment == "" {
+		environment = "global"
+	}
 	rows, err := s.db.Query(
-		`SELECT id, image, digest, pulled_at FROM image_pulls
-		 WHERE image = ? ORDER BY id DESC LIMIT ?`, imageName, limit,
+		`SELECT id, image, digest, environment, pulled_at FROM image_pulls
+		 WHERE image = ? AND environment = ? ORDER BY id DESC LIMIT ?`, imageName, environment, limit,
 	)
 	if err != nil {
 		return nil, err
@@ -160,7 +300,7 @@ func (s *Store) ImagePullHistory(imageName string, limit int) ([]ImagePull, erro
 	var pulls []ImagePull
 	for rows.Next() {
 		var p ImagePull
-		if err := rows.Scan(&p.ID, &p.Image, &p.Digest, &p.PulledAt); err != nil {
+		if err := rows.Scan(&p.ID, &p.Image, &p.Digest, &p.Environment, &p.PulledAt); err != nil {
 			return nil, err
 		}
 		pulls = append(pulls, p)
@@ -168,51 +308,40 @@ func (s *Store) ImagePullHistory(imageName string, limit int) ([]ImagePull, erro
 	return pulls, rows.Err()
 }
 
-// IsImageAllowed returns true if the image has been pulled at least once.
-func (s *Store) IsImageAllowed(imageName string) (bool, error) {
+// IsImageAllowed returns true if the image has been pulled in the given environment
+// or in the global environment.
+func (s *Store) IsImageAllowed(imageName, environment string) (bool, error) {
+	if environment == "" {
+		environment = "global"
+	}
 	var count int
 	err := s.db.QueryRow(
-		`SELECT COUNT(*) FROM image_pulls WHERE image = ?`, imageName,
+		`SELECT COUNT(*) FROM image_pulls WHERE image = ? AND (environment = ? OR environment = 'global')`,
+		imageName, environment,
 	).Scan(&count)
 	return count > 0, err
 }
 
-// PreviousPullDigest returns the digest of the second-most-recent pull for an image.
-func (s *Store) PreviousPullDigest(imageName string) (string, error) {
+// PreviousPullDigest returns the digest of the second-most-recent pull for an image
+// within an environment.
+func (s *Store) PreviousPullDigest(imageName, environment string) (string, error) {
+	if environment == "" {
+		environment = "global"
+	}
 	var digest string
 	err := s.db.QueryRow(`
 		SELECT digest FROM image_pulls
-		WHERE image = ? ORDER BY id DESC LIMIT 1 OFFSET 1
-	`, imageName).Scan(&digest)
+		WHERE image = ? AND environment = ? ORDER BY id DESC LIMIT 1 OFFSET 1
+	`, imageName, environment).Scan(&digest)
 	if err == sql.ErrNoRows {
 		return "", fmt.Errorf("no previous version to revert to for %s", imageName)
 	}
 	return digest, err
 }
 
-// RecentActions returns the last N actions (newest first).
-func (s *Store) RecentActions(limit int) ([]Action, error) {
-	if limit <= 0 {
-		limit = 50
-	}
-	rows, err := s.db.Query(
-		`SELECT id, action, detail, ip, created_at FROM actions ORDER BY id DESC LIMIT ?`, limit,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var actions []Action
-	for rows.Next() {
-		var a Action
-		if err := rows.Scan(&a.ID, &a.Action, &a.Detail, &a.IP, &a.CreatedAt); err != nil {
-			return nil, err
-		}
-		actions = append(actions, a)
-	}
-	return actions, rows.Err()
-}
+// ---------------------------------------------------------------------------
+// Pruning
+// ---------------------------------------------------------------------------
 
 // PruneOlderThan deletes logs older than the given duration.
 func (s *Store) PruneOlderThan(d time.Duration) (int64, error) {
@@ -221,7 +350,6 @@ func (s *Store) PruneOlderThan(d time.Duration) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	// Clean up old actions
 	s.db.Exec(`DELETE FROM actions WHERE created_at < ?`, cutoff)
 	return res.RowsAffected()
 }
@@ -229,7 +357,6 @@ func (s *Store) PruneOlderThan(d time.Duration) (int64, error) {
 // StartPruneLoop runs a background goroutine that prunes logs older than maxAge
 // every interval. Cancel the context to stop it.
 func (s *Store) StartPruneLoop(ctx context.Context, interval, maxAge time.Duration) {
-	// Run once immediately on startup
 	if n, err := s.PruneOlderThan(maxAge); err != nil {
 		slog.Error("prune failed", "error", err)
 	} else if n > 0 {

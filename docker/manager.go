@@ -26,12 +26,13 @@ import (
 
 // RunRequest describes a container to launch.
 type RunRequest struct {
-	Image      string   `json:"image"`
-	Command    []string `json:"command"`
-	TimeoutSec int      `json:"timeout_sec"` // 0 = no timeout
-	MemoryMB   int64    `json:"memory_mb"`   // required
-	CPUs       int64    `json:"cpus"`         // required (cores)
-	ActionID   int64    `json:"-"`            // set by the API layer, not from JSON
+	Image       string   `json:"image"`
+	Command     []string `json:"command"`
+	Environment string   `json:"environment"` // default: "global"
+	TimeoutSec  int      `json:"timeout_sec"` // 0 = no timeout
+	MemoryMB    int64    `json:"memory_mb"`   // required
+	CPUs        int64    `json:"cpus"`         // required (cores)
+	ActionID    int64    `json:"-"`            // set by the API layer, not from JSON
 }
 
 // RunResponse is returned after a container is started.
@@ -42,12 +43,13 @@ type RunResponse struct {
 
 // ContainerInfo is returned when listing running containers.
 type ContainerInfo struct {
-	ContainerID string   `json:"container_id"`
-	Image       string   `json:"image"`
-	Command     string   `json:"command"`
-	State       string   `json:"state"`
-	Status      string   `json:"status"`
-	CreatedAt   int64    `json:"created_at"`
+	ContainerID string `json:"container_id"`
+	Image       string `json:"image"`
+	Command     string `json:"command"`
+	State       string `json:"state"`
+	Status      string `json:"status"`
+	Environment string `json:"environment"`
+	CreatedAt   int64  `json:"created_at"`
 }
 
 // RegistryCredentials holds auth info for a Docker registry.
@@ -92,7 +94,6 @@ func NewManager(cfg *config.Config, s *store.Store, sec *secrets.Engine) (*Manag
 		return nil, fmt.Errorf("docker client: %w", err)
 	}
 
-	// Quick connectivity check
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if _, err := cli.Ping(ctx); err != nil {
@@ -110,6 +111,9 @@ func NewManager(cfg *config.Config, s *store.Store, sec *secrets.Engine) (*Manag
 // Run creates and starts a container, respecting resource limits.
 // The image must have been previously pulled via PullImage.
 func (m *Manager) Run(ctx context.Context, req RunRequest) (*RunResponse, error) {
+	if req.Environment == "" {
+		req.Environment = "global"
+	}
 	if req.MemoryMB <= 0 {
 		return nil, fmt.Errorf("memory_mb is required and must be > 0")
 	}
@@ -117,7 +121,7 @@ func (m *Manager) Run(ctx context.Context, req RunRequest) (*RunResponse, error)
 		return nil, fmt.Errorf("cpus is required and must be > 0")
 	}
 
-	allowed, err := m.store.IsImageAllowed(req.Image)
+	allowed, err := m.store.IsImageAllowed(req.Image, req.Environment)
 	if err != nil {
 		return nil, fmt.Errorf("checking image allowlist: %w", err)
 	}
@@ -127,20 +131,17 @@ func (m *Manager) Run(ctx context.Context, req RunRequest) (*RunResponse, error)
 
 	m.mu.Lock()
 
-	// Check container count limit
 	if m.cfg.MaxContainers > 0 && m.runningCount >= m.cfg.MaxContainers {
 		m.mu.Unlock()
 		return nil, fmt.Errorf("max container limit reached (%d)", m.cfg.MaxContainers)
 	}
 
-	// Check memory
 	if m.allocMemMB+req.MemoryMB > m.cfg.TotalMemMB {
 		m.mu.Unlock()
 		return nil, fmt.Errorf("insufficient memory: requested %dMB, available %dMB",
 			req.MemoryMB, m.cfg.TotalMemMB-m.allocMemMB)
 	}
 
-	// Check CPUs — in shared mode, only validate each container asks for ≤ total cores
 	if m.cfg.SharedCores {
 		if req.CPUs > m.cfg.TotalCPUs {
 			m.mu.Unlock()
@@ -154,7 +155,6 @@ func (m *Manager) Run(ctx context.Context, req RunRequest) (*RunResponse, error)
 		}
 	}
 
-	// Reserve resources
 	m.allocMemMB += req.MemoryMB
 	if !m.cfg.SharedCores {
 		m.allocCPUs += req.CPUs
@@ -162,15 +162,23 @@ func (m *Manager) Run(ctx context.Context, req RunRequest) (*RunResponse, error)
 	m.runningCount++
 	m.mu.Unlock()
 
-	// Build container config
-	nanoCPUs := req.CPUs * 1e9 // Docker uses NanoCPUs (1 core = 1e9)
+	// Build environment variables: global + environment-specific (env wins on conflict)
+	envVars, err := m.envVarsForContainer(req.Environment)
+	if err != nil {
+		m.releaseResources(req)
+		return nil, fmt.Errorf("resolving env vars: %w", err)
+	}
+
+	nanoCPUs := req.CPUs * 1e9
 	memBytes := req.MemoryMB * 1024 * 1024
 
 	containerCfg := &container.Config{
 		Image: req.Image,
 		Cmd:   req.Command,
+		Env:   envVars,
 		Labels: map[string]string{
 			"managed-by":           "launcher",
+			"launcher.environment": req.Environment,
 			"launcher.timeout-sec": strconv.Itoa(req.TimeoutSec),
 			"launcher.memory-mb":   strconv.FormatInt(req.MemoryMB, 10),
 			"launcher.cpus":        strconv.FormatInt(req.CPUs, 10),
@@ -196,19 +204,52 @@ func (m *Manager) Run(ctx context.Context, req RunRequest) (*RunResponse, error)
 	}
 
 	cmdStr := fmt.Sprintf("%v", req.Command)
-	logID, err := m.store.InsertLog(req.ActionID, resp.ID, req.Image, cmdStr)
+	logID, err := m.store.InsertLog(req.ActionID, resp.ID, req.Image, cmdStr, req.Environment)
 	if err != nil {
-		// Non-fatal — container is already running
 		slog.Error("failed to insert log", "container", resp.ID[:12], "error", err)
 	}
 
-	// Background goroutine: wait for completion, enforce timeout, release resources
 	go m.watchContainer(resp.ID, req, logID)
 
 	return &RunResponse{
 		ContainerID: resp.ID,
 		LogID:       logID,
 	}, nil
+}
+
+// envVarsForContainer merges global and environment-specific secrets into a
+// []string{"KEY=value"} slice suitable for container config. Environment-specific
+// values override global on key conflict.
+func (m *Manager) envVarsForContainer(environment string) ([]string, error) {
+	if m.secrets == nil {
+		return nil, nil
+	}
+
+	globalVars, err := m.secrets.GetAll("global")
+	if err != nil {
+		return nil, fmt.Errorf("fetching global env vars: %w", err)
+	}
+
+	merged := make(map[string]string, len(globalVars))
+	for k, v := range globalVars {
+		merged[k] = v
+	}
+
+	if environment != "global" {
+		envVars, err := m.secrets.GetAll(environment)
+		if err != nil {
+			return nil, fmt.Errorf("fetching %s env vars: %w", environment, err)
+		}
+		for k, v := range envVars {
+			merged[k] = v
+		}
+	}
+
+	result := make([]string, 0, len(merged))
+	for k, v := range merged {
+		result = append(result, k+"="+v)
+	}
+	return result, nil
 }
 
 func (m *Manager) watchContainer(id string, req RunRequest, logID int64) {
@@ -227,7 +268,6 @@ func (m *Manager) watchContainer(id string, req RunRequest, logID int64) {
 	select {
 	case err := <-errCh:
 		if err != nil {
-			// Timeout or other error — kill the container
 			slog.Warn("container wait error, killing", "container", id[:12], "error", err)
 			killCtx, killCancel := context.WithTimeout(context.Background(), 10*time.Second)
 			_ = m.cli.ContainerKill(killCtx, id, "SIGKILL")
@@ -259,10 +299,14 @@ func (m *Manager) releaseResources(req RunRequest) {
 }
 
 // ListRunning returns launcher-managed containers that are currently running.
-func (m *Manager) ListRunning(ctx context.Context) ([]ContainerInfo, error) {
+// If environment is "global" or empty, returns all. Otherwise filters by env label.
+func (m *Manager) ListRunning(ctx context.Context, environment string) ([]ContainerInfo, error) {
 	f := filters.NewArgs()
 	f.Add("label", "managed-by=launcher")
 	f.Add("status", "running")
+	if environment != "" && environment != "global" {
+		f.Add("label", "launcher.environment="+environment)
+	}
 
 	containers, err := m.cli.ContainerList(ctx, container.ListOptions{Filters: f})
 	if err != nil {
@@ -277,6 +321,7 @@ func (m *Manager) ListRunning(ctx context.Context) ([]ContainerInfo, error) {
 			Command:     c.Command,
 			State:       c.State,
 			Status:      c.Status,
+			Environment: c.Labels["launcher.environment"],
 			CreatedAt:   c.Created,
 		})
 	}
@@ -303,7 +348,7 @@ func (m *Manager) registryAuth(imageName string) string {
 		return ""
 	}
 	host := reference.Domain(ref)
-	raw, err := m.secrets.Get("registry:" + host)
+	raw, err := m.secrets.Get("internal-registries", "registry:"+host)
 	if err != nil {
 		return ""
 	}
@@ -319,9 +364,11 @@ func (m *Manager) registryAuth(imageName string) string {
 	return base64.URLEncoding.EncodeToString(encoded)
 }
 
-// PullImage pulls the latest version of an image and records it.
-// Only the 7 most recent pulls per image are kept.
-func (m *Manager) PullImage(ctx context.Context, imageName string) (string, error) {
+// PullImage pulls the latest version of an image and records it within an environment.
+func (m *Manager) PullImage(ctx context.Context, imageName, environment string) (string, error) {
+	if environment == "" {
+		environment = "global"
+	}
 	reader, err := m.cli.ImagePull(ctx, imageName, image.PullOptions{
 		RegistryAuth: m.registryAuth(imageName),
 	})
@@ -329,40 +376,38 @@ func (m *Manager) PullImage(ctx context.Context, imageName string) (string, erro
 		return "", err
 	}
 	defer reader.Close()
-	// Drain the pull output to completion
 	if _, err = io.Copy(io.Discard, reader); err != nil {
 		return "", err
 	}
 
-	// Get the digest of what we just pulled
 	inspect, err := m.cli.ImageInspect(ctx, imageName)
 	if err != nil {
 		return "", fmt.Errorf("inspecting pulled image: %w", err)
 	}
 	digest := inspect.ID
 
-	if err := m.store.RecordImagePull(imageName, digest, 7); err != nil {
+	if err := m.store.RecordImagePull(imageName, digest, environment, 7); err != nil {
 		return "", fmt.Errorf("recording pull: %w", err)
 	}
 
 	return digest, nil
 }
 
-// RevertImage re-tags the previous version of an image as current.
-// "Previous" means the second-most-recent pull recorded for this image.
-func (m *Manager) RevertImage(ctx context.Context, imageName string) (string, error) {
-	prevDigest, err := m.store.PreviousPullDigest(imageName)
+// RevertImage re-tags the previous version of an image as current within an environment.
+func (m *Manager) RevertImage(ctx context.Context, imageName, environment string) (string, error) {
+	if environment == "" {
+		environment = "global"
+	}
+	prevDigest, err := m.store.PreviousPullDigest(imageName, environment)
 	if err != nil {
 		return "", err
 	}
 
-	// Tag the old digest back as the image name
 	if err := m.cli.ImageTag(ctx, prevDigest, imageName); err != nil {
 		return "", fmt.Errorf("tagging image: %w", err)
 	}
 
-	// Record this revert as a new pull entry so the history stays consistent
-	if err := m.store.RecordImagePull(imageName, prevDigest, 7); err != nil {
+	if err := m.store.RecordImagePull(imageName, prevDigest, environment, 7); err != nil {
 		return "", fmt.Errorf("recording revert: %w", err)
 	}
 
@@ -391,25 +436,21 @@ func (m *Manager) ResourceStatus() map[string]any {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return map[string]any{
-		"total_cpus":      m.cfg.TotalCPUs,
-		"allocated_cpus":  m.allocCPUs,
-		"shared_cores":    m.cfg.SharedCores,
-		"total_mem_mb":    m.cfg.TotalMemMB,
+		"total_cpus":       m.cfg.TotalCPUs,
+		"allocated_cpus":   m.allocCPUs,
+		"shared_cores":     m.cfg.SharedCores,
+		"total_mem_mb":     m.cfg.TotalMemMB,
 		"allocated_mem_mb": m.allocMemMB,
-		"running":         m.runningCount,
-		"max_containers":  m.cfg.MaxContainers,
+		"running":          m.runningCount,
+		"max_containers":   m.cfg.MaxContainers,
 	}
 }
 
 // Reconcile re-discovers running launcher-managed containers and re-attaches
-// watchers for timeout enforcement and resource accounting. Call this on startup
-// to recover from a process restart.
+// watchers for timeout enforcement and resource accounting.
 func (m *Manager) Reconcile(ctx context.Context) error {
-	// Get our own container ID so we don't adopt ourselves.
 	selfID := ""
 	if hostname, err := os.Hostname(); err == nil {
-		// Docker sets hostname to the short container ID by default.
-		// Verify it actually matches a container before using it.
 		if _, err := m.cli.ContainerInspect(ctx, hostname); err == nil {
 			selfID = hostname
 		}
@@ -425,7 +466,6 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 	}
 
 	for _, c := range containers {
-		// Skip ourselves
 		if selfID != "" && (c.ID == selfID || c.ID[:len(selfID)] == selfID) {
 			continue
 		}
@@ -434,37 +474,36 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 		memMB, _ := strconv.ParseInt(labels["launcher.memory-mb"], 10, 64)
 		cpus, _ := strconv.ParseInt(labels["launcher.cpus"], 10, 64)
 		timeoutSec, _ := strconv.Atoi(labels["launcher.timeout-sec"])
+		env := labels["launcher.environment"]
+		if env == "" {
+			env = "global"
+		}
 
 		if memMB <= 0 || cpus <= 0 {
-			// Pre-label container or missing info — can't account for resources,
-			// but still watch it for cleanup.
 			slog.Warn("reconcile: container missing resource labels", "container", c.ID[:12])
 		}
 
 		req := RunRequest{
-			Image:      c.Image,
-			MemoryMB:   memMB,
-			CPUs:       cpus,
-			TimeoutSec: timeoutSec,
+			Image:       c.Image,
+			Environment: env,
+			MemoryMB:    memMB,
+			CPUs:        cpus,
+			TimeoutSec:  timeoutSec,
 		}
 
-		// Calculate remaining timeout based on how long the container has been running.
 		if timeoutSec > 0 {
 			elapsed := time.Since(time.Unix(c.Created, 0))
 			remaining := time.Duration(timeoutSec)*time.Second - elapsed
 			if remaining <= 0 {
-				// Already past deadline — kill immediately
 				slog.Info("reconcile: container past timeout, killing", "container", c.ID[:12])
 				killCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 				_ = m.cli.ContainerKill(killCtx, c.ID, "SIGKILL")
 				cancel()
 				continue
 			}
-			// Adjust timeout to remaining seconds for the watcher
 			req.TimeoutSec = int(remaining.Seconds())
 		}
 
-		// Reserve resources
 		m.mu.Lock()
 		if memMB > 0 {
 			m.allocMemMB += memMB
@@ -476,7 +515,7 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 		m.mu.Unlock()
 
 		slog.Info("reconcile: re-attached watcher",
-			"container", c.ID[:12], "image", c.Image, "timeout_remaining", req.TimeoutSec)
+			"container", c.ID[:12], "image", c.Image, "environment", env, "timeout_remaining", req.TimeoutSec)
 
 		go m.watchContainer(c.ID, req, 0)
 	}
@@ -486,7 +525,6 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 
 // Delete stops and removes a single launcher-managed container by ID.
 func (m *Manager) Delete(ctx context.Context, id string) error {
-	// Verify the container is managed by us
 	inspect, err := m.cli.ContainerInspect(ctx, id)
 	if err != nil {
 		return fmt.Errorf("container not found: %w", err)
@@ -495,7 +533,6 @@ func (m *Manager) Delete(ctx context.Context, id string) error {
 		return fmt.Errorf("container %s is not managed by launcher", id[:12])
 	}
 
-	// Stop triggers removal (AutoRemove=true) and watchContainer handles resource release
 	timeout := 10
 	stopOpts := container.StopOptions{Timeout: &timeout}
 	if err := m.cli.ContainerStop(ctx, id, stopOpts); err != nil {
@@ -506,10 +543,14 @@ func (m *Manager) Delete(ctx context.Context, id string) error {
 }
 
 // DeleteAll stops and removes all launcher-managed containers.
-func (m *Manager) DeleteAll(ctx context.Context) (int, error) {
+// If environment is "global" or empty, deletes all. Otherwise filters by env label.
+func (m *Manager) DeleteAll(ctx context.Context, environment string) (int, error) {
 	f := filters.NewArgs()
 	f.Add("label", "managed-by=launcher")
 	f.Add("status", "running")
+	if environment != "" && environment != "global" {
+		f.Add("label", "launcher.environment="+environment)
+	}
 
 	containers, err := m.cli.ContainerList(ctx, container.ListOptions{Filters: f})
 	if err != nil {
