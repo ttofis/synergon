@@ -39,6 +39,26 @@ func TestCreateEnvironment(t *testing.T) {
 	}
 }
 
+func TestCreateEnvironmentInvalidName(t *testing.T) {
+	s := tempStore(t)
+	e := echo.New()
+
+	handler := createEnvironment(s)
+
+	for _, name := range []string{"", "has spaces", "special!char", ".dotstart", "-dashstart"} {
+		body := strings.NewReader(`{"name":"` + name + `"}`)
+		req := httptest.NewRequest(http.MethodPost, "/environments", body)
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		c := e.NewContext(req, rec)
+
+		handler(c)
+		if rec.Code == http.StatusCreated {
+			t.Errorf("expected rejection for name %q, got 201", name)
+		}
+	}
+}
+
 func TestCreateEnvironmentReservedName(t *testing.T) {
 	s := tempStore(t)
 	e := echo.New()

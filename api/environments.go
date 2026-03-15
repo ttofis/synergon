@@ -3,6 +3,7 @@ package api
 import (
 	"log/slog"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"github.com/labstack/echo/v4"
@@ -10,6 +11,8 @@ import (
 	"launcher/secrets"
 	"launcher/store"
 )
+
+var validEnvName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]*$`)
 
 // POST /environments  { "name": "staging" }
 func createEnvironment(s *store.Store) echo.HandlerFunc {
@@ -19,6 +22,9 @@ func createEnvironment(s *store.Store) echo.HandlerFunc {
 		}
 		if err := c.Bind(&body); err != nil || body.Name == "" {
 			return c.JSON(http.StatusBadRequest, map[string]string{"error": "name is required"})
+		}
+		if !validEnvName.MatchString(body.Name) {
+			return c.JSON(http.StatusBadRequest, map[string]string{"error": "name must match [a-zA-Z0-9][a-zA-Z0-9_-]*"})
 		}
 
 		if err := s.CreateEnvironment(body.Name); err != nil {
