@@ -24,7 +24,7 @@ const banner = `
  |_____|_| \_\\____|\___/|_| \_|  %s
 `
 
-var version = "v1.0.0"
+var version = "v1.1.0"
 
 func main() {
 	fmt.Printf(banner, version)

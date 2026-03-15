@@ -142,6 +142,9 @@ func (m *Manager) Run(ctx context.Context, req RunRequest) (*RunResponse, error)
 	}
 
 	nanoCPUs := req.CPUs * 1e9
+	if req.Pool == "shared" {
+		nanoCPUs = req.CPUs * 1e9 / m.cfg.SharedCoresPerCore
+	}
 	memBytes := req.MemoryMB * 1024 * 1024
 
 	labels := map[string]string{
