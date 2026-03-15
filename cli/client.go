@@ -67,6 +67,12 @@ func (cl *Client) do(method, path string, body any) ([]byte, error) {
 	}
 
 	if resp.StatusCode >= 400 {
+		var errBody struct {
+			Error string `json:"error"`
+		}
+		if json.Unmarshal(data, &errBody) == nil && errBody.Error != "" {
+			return nil, fmt.Errorf("%s", errBody.Error)
+		}
 		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, string(data))
 	}
 	return data, nil

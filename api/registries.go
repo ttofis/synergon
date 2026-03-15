@@ -23,6 +23,11 @@ func setRegistryAuth(mgr *docker.Manager, sec *secrets.Engine, s *store.Store) e
 		if body.Host == "" {
 			return c.JSON(http.StatusBadRequest, map[string]string{"error": "host is required"})
 		}
+		if strings.Contains(body.Host, "/") {
+			return c.JSON(http.StatusBadRequest, map[string]string{
+				"error": "host must be a registry hostname only (e.g. registry.digitalocean.com), not a repository path",
+			})
+		}
 		hasUserPass := body.Username != "" && body.Password != ""
 		hasIdentity := body.IdentityToken != ""
 		hasRegistry := body.RegistryToken != ""

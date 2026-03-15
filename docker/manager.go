@@ -524,7 +524,7 @@ func (m *Manager) registryAuth(imageName string) string {
 	if err != nil {
 		return ""
 	}
-	return base64.URLEncoding.EncodeToString(encoded)
+	return base64.StdEncoding.EncodeToString(encoded)
 }
 
 // PullImage pulls the latest version of an image and records it within an environment.

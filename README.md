@@ -19,9 +19,10 @@ API_TOKEN=mysecrettoken docker compose up -d
 
 All endpoints require `Authorization: Bearer <token>`.
 
-### Launch a container
+### Containers
 
 ```bash
+# Launch a container
 curl -X POST http://localhost:8080/containers/run \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
@@ -32,39 +33,128 @@ curl -X POST http://localhost:8080/containers/run \
     "memory_mb": 256,
     "cpus": 1
   }'
-```
 
-### List running containers
-
-```bash
+# List running containers
 curl http://localhost:8080/containers -H "Authorization: Bearer $TOKEN"
+
+# Remove a container
+curl -X DELETE http://localhost:8080/containers/<id> -H "Authorization: Bearer $TOKEN"
+
+# Remove all containers
+curl -X DELETE http://localhost:8080/containers -H "Authorization: Bearer $TOKEN"
 ```
 
-### Pull an image
+### Images
 
 ```bash
+# List images
+curl http://localhost:8080/images -H "Authorization: Bearer $TOKEN"
+
+# Pull an image
 curl -X POST http://localhost:8080/images/pull \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"image": "alpine:latest"}'
-```
 
-### List local image tags
+# Revert to previous image version
+curl -X POST http://localhost:8080/images/revert \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"image": "alpine:latest"}'
 
-```bash
+# List local tags
 curl "http://localhost:8080/images/tags?image=alpine" -H "Authorization: Bearer $TOKEN"
 ```
 
-### Resource status
+### Image Polls
 
 ```bash
-curl http://localhost:8080/status -H "Authorization: Bearer $TOKEN"
+# Create a poll
+curl -X POST http://localhost:8080/images/polls \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"image": "myapp:latest", "interval_seconds": 300}'
+
+# List polls
+curl http://localhost:8080/images/polls -H "Authorization: Bearer $TOKEN"
+
+# Update poll interval
+curl -X PUT http://localhost:8080/images/polls \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"image": "myapp:latest", "interval_seconds": 600}'
+
+# Delete a poll
+curl -X DELETE http://localhost:8080/images/polls \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"image": "myapp:latest"}'
 ```
 
-### Execution logs
+### Registries
 
 ```bash
+# Add/update registry credentials
+curl -X PUT http://localhost:8080/registries \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"host": "ghcr.io", "username": "user", "password": "token"}'
+
+# List configured registries
+curl http://localhost:8080/registries -H "Authorization: Bearer $TOKEN"
+
+# Remove registry credentials
+curl -X DELETE http://localhost:8080/registries \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"host": "ghcr.io"}'
+```
+
+### Environments & Secrets
+
+```bash
+# Create an environment
+curl -X POST http://localhost:8080/environments \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "staging"}'
+
+# List environments
+curl http://localhost:8080/environments -H "Authorization: Bearer $TOKEN"
+
+# Delete an environment
+curl -X DELETE http://localhost:8080/environments/staging -H "Authorization: Bearer $TOKEN"
+
+# Set a secret
+curl -X PUT http://localhost:8080/environments/staging/secrets \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"key": "DB_HOST", "value": "db.internal"}'
+
+# List secret keys
+curl http://localhost:8080/environments/staging/secrets -H "Authorization: Bearer $TOKEN"
+
+# Delete a secret
+curl -X DELETE http://localhost:8080/environments/staging/secrets \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"key": "DB_HOST"}'
+```
+
+### Status & Logs
+
+```bash
+# Resource status
+curl http://localhost:8080/status -H "Authorization: Bearer $TOKEN"
+
+# Execution logs
 curl "http://localhost:8080/logs?limit=20" -H "Authorization: Bearer $TOKEN"
+
+# Container output (stdout/stderr)
+curl http://localhost:8080/logs/<id>/output -H "Authorization: Bearer $TOKEN"
+
+# Action audit log
+curl "http://localhost:8080/actions?limit=10" -H "Authorization: Bearer $TOKEN"
 ```
 
 ## Configuration
@@ -82,6 +172,8 @@ All configuration is via environment variables:
 | `DEDICATED_MEM_MB` | `TOTAL_MEM_MB` | MB for dedicated pool |
 | `SHARED_MEM_MB` | `0` | MB for shared pool |
 | `MAX_CONTAINERS` | `0` (unlimited) | Max concurrent containers |
+| `LOG_OUTPUT_MAX_LINES` | `500` | Max lines captured per stream (stdout/stderr) |
+| `LOG_OUTPUT_MAX_BYTES` | `512000` | Max bytes captured per stream (stdout/stderr) |
 | `ENCRYPTION_KEY` | *(ephemeral)* | Hex-encoded 32-byte key for secret encryption (see below) |
 | `DB_PATH` | `/data/launcher.db` | SQLite database path |
 
@@ -201,9 +293,11 @@ launcher actions --limit 10
 launcher/
 ├── main.go           # Entrypoint, graceful shutdown
 ├── config/           # Env-based config, CPU/RAM detection
-├── store/            # SQLite logging (image, command, duration, exit code)
+├── store/            # SQLite persistence via Goose migrations
 ├── docker/           # Docker client, resource gating, container lifecycle
 ├── api/              # Echo HTTP server, Bearer auth, all endpoints
+├── cli/              # CLI client (launcher binary)
+├── secrets/          # AES-256-GCM encryption engine
 ├── Dockerfile        # Multi-stage alpine build
 └── docker-compose.yml
 ```

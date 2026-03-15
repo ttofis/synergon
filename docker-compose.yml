@@ -9,6 +9,7 @@ services:
       - launcher-data:/data
     environment:
       - API_TOKEN=${API_TOKEN:-}
+      - ENCRYPTION_KEY=${ENCRYPTION_KEY:-}
       # Override resource detection if needed:
       # - TOTAL_CPUS=4
       # - TOTAL_MEM_MB=8192
