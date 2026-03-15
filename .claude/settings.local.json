@@ -2,7 +2,12 @@
   "permissions": {
     "allow": [
       "Bash(go doc:*)",
-      "Bash(go build:*)"
+      "Bash(go build:*)",
+      "Bash(grep:*)",
+      "Bash(go vet:*)",
+      "Bash(go fmt:*)",
+      "Bash(go test:*)",
+      "Bash(gofmt:*)"
     ]
   }
 }
