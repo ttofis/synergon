@@ -1,0 +1,138 @@
+package api
+
+import (
+	"net/http"
+	"strconv"
+
+	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v4/middleware"
+
+	"launcher/config"
+	"launcher/docker"
+	"launcher/store"
+)
+
+func New(cfg *config.Config, mgr *docker.Manager, s *store.Store) *echo.Echo {
+	e := echo.New()
+	e.HideBanner = true
+
+	e.Use(middleware.Recover())
+	e.Use(middleware.Logger())
+
+	// Auth: bearer token
+	api := e.Group("", tokenAuth(cfg.APIToken))
+
+	// Container operations
+	api.POST("/containers/run", runContainer(mgr))
+	api.GET("/containers", listContainers(mgr))
+
+	// Image operations
+	api.POST("/images/pull", pullImage(mgr))
+	api.GET("/images/tags", listImageTags(mgr))
+
+	// Status
+	api.GET("/status", status(mgr))
+
+	// Logs
+	api.GET("/logs", logs(s))
+
+	return e
+}
+
+// tokenAuth validates the Authorization: Bearer <token> header.
+func tokenAuth(token string) echo.MiddlewareFunc {
+	return func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c echo.Context) error {
+			auth := c.Request().Header.Get("Authorization")
+			if auth == "" || len(auth) < 8 || auth[:7] != "Bearer " {
+				return c.JSON(http.StatusUnauthorized, map[string]string{"error": "missing or invalid Authorization header"})
+			}
+			if auth[7:] != token {
+				return c.JSON(http.StatusUnauthorized, map[string]string{"error": "invalid token"})
+			}
+			return next(c)
+		}
+	}
+}
+
+// POST /containers/run
+func runContainer(mgr *docker.Manager) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		var req docker.RunRequest
+		if err := c.Bind(&req); err != nil {
+			return c.JSON(http.StatusBadRequest, map[string]string{"error": err.Error()})
+		}
+
+		resp, err := mgr.Run(c.Request().Context(), req)
+		if err != nil {
+			return c.JSON(http.StatusConflict, map[string]string{"error": err.Error()})
+		}
+		return c.JSON(http.StatusCreated, resp)
+	}
+}
+
+// GET /containers
+func listContainers(mgr *docker.Manager) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		containers, err := mgr.ListRunning(c.Request().Context())
+		if err != nil {
+			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		}
+		return c.JSON(http.StatusOK, containers)
+	}
+}
+
+// POST /images/pull  { "image": "alpine:latest" }
+func pullImage(mgr *docker.Manager) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		var body struct {
+			Image string `json:"image"`
+		}
+		if err := c.Bind(&body); err != nil || body.Image == "" {
+			return c.JSON(http.StatusBadRequest, map[string]string{"error": "image is required"})
+		}
+		if err := mgr.PullImage(c.Request().Context(), body.Image); err != nil {
+			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		}
+		return c.JSON(http.StatusOK, map[string]string{"status": "pulled", "image": body.Image})
+	}
+}
+
+// GET /images/tags?image=alpine
+func listImageTags(mgr *docker.Manager) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		img := c.QueryParam("image")
+		if img == "" {
+			return c.JSON(http.StatusBadRequest, map[string]string{"error": "image query param required"})
+		}
+		tags, err := mgr.ListImageTags(c.Request().Context(), img)
+		if err != nil {
+			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		}
+		return c.JSON(http.StatusOK, map[string]any{"image": img, "tags": tags})
+	}
+}
+
+// GET /status
+func status(mgr *docker.Manager) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		return c.JSON(http.StatusOK, mgr.ResourceStatus())
+	}
+}
+
+// GET /logs?limit=50
+func logs(s *store.Store) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		limit := 50
+		if v := c.QueryParam("limit"); v != "" {
+			if n, err := strconv.Atoi(v); err == nil && n > 0 {
+				limit = n
+			}
+		}
+		entries, err := s.RecentLogs(limit)
+		if err != nil {
+			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		}
+		return c.JSON(http.StatusOK, entries)
+	}
+}

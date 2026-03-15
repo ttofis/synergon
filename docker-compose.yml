@@ -1,0 +1,20 @@
+services:
+  launcher:
+    build: .
+    restart: always
+    ports:
+      - "8080:8080"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - launcher-data:/data
+    environment:
+      - API_TOKEN=${API_TOKEN:-}
+      # Override resource detection if needed:
+      # - TOTAL_CPUS=4
+      # - TOTAL_MEM_MB=8192
+      # - MAX_CONTAINERS=20
+      # - SHARED_CORES=true
+      - DB_PATH=/data/launcher.db
+
+volumes:
+  launcher-data:
