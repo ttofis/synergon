@@ -3,11 +3,16 @@ package store
 import (
 	"context"
 	"database/sql"
+	"embed"
 	"fmt"
 	"time"
 
 	_ "github.com/mattn/go-sqlite3"
+	"github.com/pressly/goose/v3"
 )
+
+//go:embed migrations/*.sql
+var migrations embed.FS
 
 type Action struct {
 	ID        int64     `json:"id"`
@@ -43,37 +48,11 @@ func New(path string) (*Store, error) {
 		return nil, err
 	}
 
-	if _, err := db.Exec(`
-		CREATE TABLE IF NOT EXISTS actions (
-			id         INTEGER PRIMARY KEY AUTOINCREMENT,
-			action     TEXT NOT NULL,
-			detail     TEXT NOT NULL DEFAULT '',
-			ip         TEXT NOT NULL DEFAULT '',
-			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
-		);
-
-		CREATE TABLE IF NOT EXISTS container_logs (
-			id           INTEGER PRIMARY KEY AUTOINCREMENT,
-			action_id    INTEGER NOT NULL REFERENCES actions(id),
-			container_id TEXT NOT NULL,
-			image        TEXT NOT NULL,
-			command      TEXT NOT NULL DEFAULT '',
-			started_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-			finished_at  DATETIME,
-			duration_sec REAL,
-			exit_code    INTEGER
-		);
-		CREATE INDEX IF NOT EXISTS idx_container_logs_container_id ON container_logs(container_id);
-		CREATE INDEX IF NOT EXISTS idx_container_logs_action_id ON container_logs(action_id);
-
-		CREATE TABLE IF NOT EXISTS image_pulls (
-			id        INTEGER PRIMARY KEY AUTOINCREMENT,
-			image     TEXT NOT NULL,
-			digest    TEXT NOT NULL DEFAULT '',
-			pulled_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
-		);
-		CREATE INDEX IF NOT EXISTS idx_image_pulls_image ON image_pulls(image);
-	`); err != nil {
+	goose.SetBaseFS(migrations)
+	if err := goose.SetDialect("sqlite3"); err != nil {
+		return nil, err
+	}
+	if err := goose.Up(db, "migrations"); err != nil {
 		return nil, err
 	}
 
