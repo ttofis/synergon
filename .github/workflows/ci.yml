@@ -98,13 +98,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-
-      - name: Build binary
-        run: CGO_ENABLED=1 go build -o launcher .
-
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
 
