@@ -73,10 +73,14 @@ func containersCommand() *cli.Command {
 					if image == "" {
 						return fmt.Errorf("image name required")
 					}
-					// Everything after the image arg is the command
+					// Everything after the image arg is the command; strip leading "--" separator
 					var cmd []string
 					if c.NArg() > 1 {
-						cmd = c.Args().Slice()[1:]
+						rest := c.Args().Slice()[1:]
+						if rest[0] == "--" {
+							rest = rest[1:]
+						}
+						cmd = rest
 					}
 					data, err := clientFromCtx(c).RunContainer(RunContainerRequest{
 						Image:       image,

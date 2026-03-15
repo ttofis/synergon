@@ -82,7 +82,36 @@ All configuration is via environment variables:
 | `DEDICATED_MEM_MB` | `TOTAL_MEM_MB` | MB for dedicated pool |
 | `SHARED_MEM_MB` | `0` | MB for shared pool |
 | `MAX_CONTAINERS` | `0` (unlimited) | Max concurrent containers |
+| `ENCRYPTION_KEY` | *(ephemeral)* | Hex-encoded 32-byte key for secret encryption (see below) |
 | `DB_PATH` | `/data/launcher.db` | SQLite database path |
+
+### Encryption Key
+
+Launcher encrypts all secrets (stored via `launcher secrets set`) at rest using AES-256-GCM. This requires a 32-byte key provided as 64 hex characters via the `ENCRYPTION_KEY` environment variable.
+
+**If you do not set `ENCRYPTION_KEY`, Launcher generates a random ephemeral key on every start. This means all stored secrets become unreadable after a restart.** You must set a persistent key for any non-throwaway deployment.
+
+Generate a key:
+
+```bash
+# Using openssl
+openssl rand -hex 32
+
+# Using python
+python3 -c "import secrets; print(secrets.token_hex(32))"
+```
+
+Then set it:
+
+```bash
+# In .env or docker-compose.yml environment section
+ENCRYPTION_KEY=your64hexchars
+
+# Or inline
+ENCRYPTION_KEY=$(openssl rand -hex 32) docker compose up -d
+```
+
+Store this key securely. If you lose it, existing secrets cannot be decrypted.
 
 ### Resource Pools
 

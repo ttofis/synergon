@@ -92,6 +92,7 @@ type Manager struct {
 	dedicatedMemMB   int64 // allocated dedicated MB
 	sharedMemMB      int64 // allocated shared MB
 	runningCount     int
+	pendingNames     map[string]struct{} // names claimed before container start
 }
 
 func NewManager(cfg *config.Config, s *store.Store, sec *secrets.Engine) (*Manager, error) {
@@ -110,10 +111,11 @@ func NewManager(cfg *config.Config, s *store.Store, sec *secrets.Engine) (*Manag
 	}
 
 	return &Manager{
-		cli:     cli,
-		cfg:     cfg,
-		store:   s,
-		secrets: sec,
+		cli:          cli,
+		cfg:          cfg,
+		store:        s,
+		secrets:      sec,
+		pendingNames: make(map[string]struct{}),
 	}, nil
 }
 
@@ -160,7 +162,9 @@ func (m *Manager) Run(ctx context.Context, req RunRequest) (*RunResponse, error)
 		return nil, fmt.Errorf("image %q not found locally — pull it first", req.Image)
 	}
 
-	// Check for name conflicts with running containers
+	// Check for name conflicts with running containers.
+	// Done outside the lock since it calls Docker, but we re-check
+	// pending names under the lock below to prevent races.
 	if req.Name != "" {
 		if conflict, err := m.isNameInUse(ctx, req.Name); err != nil {
 			return nil, fmt.Errorf("checking container name: %w", err)
@@ -171,7 +175,18 @@ func (m *Manager) Run(ctx context.Context, req RunRequest) (*RunResponse, error)
 
 	m.mu.Lock()
 
+	// Atomically claim the name so concurrent requests for the same name
+	// are rejected even before the container starts.
+	if req.Name != "" {
+		if _, taken := m.pendingNames[req.Name]; taken {
+			m.mu.Unlock()
+			return nil, fmt.Errorf("a container with name %q is already being started", req.Name)
+		}
+		m.pendingNames[req.Name] = struct{}{}
+	}
+
 	if m.cfg.MaxContainers > 0 && m.runningCount >= m.cfg.MaxContainers {
+		m.releasePendingName(req.Name)
 		m.mu.Unlock()
 		return nil, fmt.Errorf("max container limit reached (%d)", m.cfg.MaxContainers)
 	}
@@ -179,11 +194,13 @@ func (m *Manager) Run(ctx context.Context, req RunRequest) (*RunResponse, error)
 	switch req.Pool {
 	case "dedicated":
 		if m.dedicatedCPUs+req.CPUs > m.cfg.DedicatedCPUs {
+			m.releasePendingName(req.Name)
 			m.mu.Unlock()
 			return nil, fmt.Errorf("insufficient dedicated CPUs: requested %d, available %d",
 				req.CPUs, m.cfg.DedicatedCPUs-m.dedicatedCPUs)
 		}
 		if m.dedicatedMemMB+req.MemoryMB > m.cfg.DedicatedMemMB {
+			m.releasePendingName(req.Name)
 			m.mu.Unlock()
 			return nil, fmt.Errorf("insufficient dedicated memory: requested %dMB, available %dMB",
 				req.MemoryMB, m.cfg.DedicatedMemMB-m.dedicatedMemMB)
@@ -193,11 +210,13 @@ func (m *Manager) Run(ctx context.Context, req RunRequest) (*RunResponse, error)
 	case "shared":
 		// Shared pool: CPUs can be overcommitted, but each request must fit within the pool size
 		if req.CPUs > m.cfg.SharedCPUs {
+			m.releasePendingName(req.Name)
 			m.mu.Unlock()
 			return nil, fmt.Errorf("requested %d CPUs exceeds shared pool size %d",
 				req.CPUs, m.cfg.SharedCPUs)
 		}
 		if m.sharedMemMB+req.MemoryMB > m.cfg.SharedMemMB {
+			m.releasePendingName(req.Name)
 			m.mu.Unlock()
 			return nil, fmt.Errorf("insufficient shared memory: requested %dMB, available %dMB",
 				req.MemoryMB, m.cfg.SharedMemMB-m.sharedMemMB)
@@ -431,6 +450,14 @@ func (m *Manager) releaseResources(req RunRequest) {
 		// shared CPUs are overcommitted, nothing to release
 	}
 	m.runningCount--
+	m.releasePendingName(req.Name)
+}
+
+// releasePendingName removes a name from the pending set. Must be called with m.mu held.
+func (m *Manager) releasePendingName(name string) {
+	if name != "" {
+		delete(m.pendingNames, name)
+	}
 }
 
 // ListRunning returns launcher-managed containers that are currently running.
