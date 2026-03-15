@@ -102,6 +102,7 @@ type RunContainerRequest struct {
 	TimeoutSec  int      `json:"timeout_sec,omitempty"`
 	MemoryMB    int64    `json:"memory_mb"`
 	CPUs        int64    `json:"cpus"`
+	Pool        string   `json:"pool,omitempty"`
 }
 
 func (cl *Client) ListContainers(environment string) ([]byte, error) {

@@ -84,17 +84,17 @@ func logsCommand() *cli.Command {
 					if err := mustUnmarshal(data, &resp); err != nil {
 						return err
 					}
-					if resp.Stdout != "" {
-						fmt.Print(resp.Stdout)
-					}
-					if resp.Stderr != "" {
-						if resp.Stdout != "" {
-							fmt.Println()
-						}
-						fmt.Fprintf(c.App.ErrWriter, "%s", resp.Stderr)
-					}
 					if resp.Stdout == "" && resp.Stderr == "" {
 						fmt.Println("No output captured.")
+						return nil
+					}
+					if resp.Stderr != "" {
+						fmt.Println("===STDERR===")
+						fmt.Println(resp.Stderr)
+					}
+					fmt.Println("===STDOUT===")
+					if resp.Stdout != "" {
+						fmt.Println(resp.Stdout)
 					}
 					return nil
 				},

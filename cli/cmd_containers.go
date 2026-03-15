@@ -67,6 +67,7 @@ func containersCommand() *cli.Command {
 					&cli.IntFlag{Name: "timeout", Usage: "Timeout in seconds (0 = none)"},
 					&cli.Int64Flag{Name: "memory", Aliases: []string{"m"}, Required: true, Usage: "Memory in MB"},
 					&cli.Int64Flag{Name: "cpus", Required: true, Usage: "Number of CPUs"},
+					&cli.StringFlag{Name: "pool", Usage: "Resource pool: \"dedicated\" (default) or \"shared\""},
 				},
 				Action: func(c *cli.Context) error {
 					image := c.Args().First()
@@ -90,6 +91,7 @@ func containersCommand() *cli.Command {
 						TimeoutSec:  c.Int("timeout"),
 						MemoryMB:    c.Int64("memory"),
 						CPUs:        c.Int64("cpus"),
+						Pool:        c.String("pool"),
 					})
 					if err != nil {
 						return err
