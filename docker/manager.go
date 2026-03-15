@@ -54,6 +54,7 @@ type Manager struct {
 	mu               sync.Mutex
 	dedicatedCPUs    int64 // allocated dedicated cores
 	dedicatedMemMB   int64 // allocated dedicated MB
+	sharedCPUs       int64 // allocated shared CPUs (logical, not physical)
 	sharedMemMB      int64 // allocated shared MB
 	runningCount     int
 	pendingNames     map[string]struct{} // names claimed before container start
@@ -93,6 +94,9 @@ func (m *Manager) ResourceStatus() map[string]any {
 		"dedicated_cpus":             m.cfg.DedicatedCPUs,
 		"dedicated_cpus_allocated":   m.dedicatedCPUs,
 		"shared_cpus":                m.cfg.SharedCPUs,
+		"shared_cpus_allocated":      m.sharedCPUs,
+		"shared_cores_per_core":      m.cfg.SharedCoresPerCore,
+		"physical_cores_used":        m.physicalCoresUsed(),
 		"dedicated_mem_mb":           m.cfg.DedicatedMemMB,
 		"dedicated_mem_mb_allocated": m.dedicatedMemMB,
 		"shared_mem_mb":              m.cfg.SharedMemMB,
@@ -100,6 +104,18 @@ func (m *Manager) ResourceStatus() map[string]any {
 		"running":                    m.runningCount,
 		"max_containers":             m.cfg.MaxContainers,
 	}
+}
+
+// physicalCoresUsed returns the total physical cores consumed by both pools.
+// Must be called with m.mu held.
+func (m *Manager) physicalCoresUsed() int64 {
+	shared := m.sharedCPUs
+	perCore := m.cfg.SharedCoresPerCore
+	physicalShared := (shared + perCore - 1) / perCore // ceil division
+	if shared == 0 {
+		physicalShared = 0
+	}
+	return m.dedicatedCPUs + physicalShared
 }
 
 func (m *Manager) releaseResources(req RunRequest) {
@@ -110,8 +126,8 @@ func (m *Manager) releaseResources(req RunRequest) {
 		m.dedicatedCPUs -= req.CPUs
 		m.dedicatedMemMB -= req.MemoryMB
 	case "shared":
+		m.sharedCPUs -= req.CPUs
 		m.sharedMemMB -= req.MemoryMB
-		// shared CPUs are overcommitted, nothing to release
 	}
 	m.runningCount--
 	m.releasePendingName(req.Name)

@@ -89,6 +89,9 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 				m.dedicatedMemMB += memMB
 			}
 		case "shared":
+			if cpus > 0 {
+				m.sharedCPUs += cpus
+			}
 			if memMB > 0 {
 				m.sharedMemMB += memMB
 			}

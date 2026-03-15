@@ -394,6 +394,17 @@ components:
         shared_cpus:
           type: integer
           format: int64
+        shared_cpus_allocated:
+          type: integer
+          format: int64
+        shared_cores_per_core:
+          type: integer
+          format: int64
+          description: How many shared CPUs fit on one physical core.
+        physical_cores_used:
+          type: integer
+          format: int64
+          description: Total physical cores consumed (dedicated allocated + ceil(shared allocated / cores per core)).
         dedicated_mem_mb:
           type: integer
           format: int64

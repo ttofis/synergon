@@ -21,6 +21,9 @@ func statusCommand() *cli.Command {
 				DedicatedCPUs         int64 `json:"dedicated_cpus"`
 				DedicatedCPUsAlloc    int64 `json:"dedicated_cpus_allocated"`
 				SharedCPUs            int64 `json:"shared_cpus"`
+				SharedCPUsAlloc       int64 `json:"shared_cpus_allocated"`
+				SharedCoresPerCore    int64 `json:"shared_cores_per_core"`
+				PhysicalCoresUsed     int64 `json:"physical_cores_used"`
 				DedicatedMemMB        int64 `json:"dedicated_mem_mb"`
 				DedicatedMemMBAlloc   int64 `json:"dedicated_mem_mb_allocated"`
 				SharedMemMB           int64 `json:"shared_mem_mb"`
@@ -40,10 +43,11 @@ func statusCommand() *cli.Command {
 			printKV(
 				"Running containers", fmt.Sprintf("%d / %s", s.Running, maxStr),
 				"Total CPUs", fmt.Sprintf("%d", s.TotalCPUs),
+				"Physical cores used", fmt.Sprintf("%d / %d", s.PhysicalCoresUsed, s.TotalCPUs),
 				"Total memory", fmt.Sprintf("%d MB", s.TotalMemMB),
 				"Dedicated CPUs", fmt.Sprintf("%d / %d used", s.DedicatedCPUsAlloc, s.DedicatedCPUs),
 				"Dedicated memory", fmt.Sprintf("%d / %d MB used", s.DedicatedMemMBAlloc, s.DedicatedMemMB),
-				"Shared CPUs", fmt.Sprintf("%d", s.SharedCPUs),
+				"Shared CPUs", fmt.Sprintf("%d / %d used (%d per core)", s.SharedCPUsAlloc, s.SharedCPUs, s.SharedCoresPerCore),
 				"Shared memory", fmt.Sprintf("%d / %d MB used", s.SharedMemMBAlloc, s.SharedMemMB),
 			)
 			return nil

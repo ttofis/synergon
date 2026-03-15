@@ -103,15 +103,74 @@ func TestLoadPoolDefaults(t *testing.T) {
 	}
 }
 
-func TestLoadPoolExceedsTotal(t *testing.T) {
+func TestLoadPoolOverlapAllowed(t *testing.T) {
+	// dedicated + shared > total is now allowed — pools share physical cores
 	t.Setenv("ERGON_TOTAL_CPUS", "4")
 	t.Setenv("ERGON_TOTAL_MEM_MB", "8192")
 	t.Setenv("ERGON_DEDICATED_CPUS", "3")
 	t.Setenv("ERGON_SHARED_CPUS", "3")
+	t.Setenv("ERGON_DEDICATED_MEM_MB", "4096")
+	t.Setenv("ERGON_SHARED_MEM_MB", "4096")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("expected no error, got: %v", err)
+	}
+	if cfg.DedicatedCPUs != 3 || cfg.SharedCPUs != 3 {
+		t.Errorf("expected 3/3, got %d/%d", cfg.DedicatedCPUs, cfg.SharedCPUs)
+	}
+}
+
+func TestLoadDedicatedExceedsTotal(t *testing.T) {
+	t.Setenv("ERGON_TOTAL_CPUS", "4")
+	t.Setenv("ERGON_TOTAL_MEM_MB", "8192")
+	t.Setenv("ERGON_DEDICATED_CPUS", "5")
 
 	_, err := Load()
 	if err == nil {
-		t.Error("expected error when ERGON_DEDICATED_CPUS + ERGON_SHARED_CPUS > ERGON_TOTAL_CPUS")
+		t.Error("expected error when ERGON_DEDICATED_CPUS > ERGON_TOTAL_CPUS")
+	}
+}
+
+func TestLoadSharedPhysicalExceedsTotal(t *testing.T) {
+	// SharedCPUs=20 at 4 per core = 5 physical cores, exceeds total of 4
+	t.Setenv("ERGON_TOTAL_CPUS", "4")
+	t.Setenv("ERGON_TOTAL_MEM_MB", "8192")
+	t.Setenv("ERGON_DEDICATED_CPUS", "0")
+	t.Setenv("ERGON_SHARED_CPUS", "20")
+	t.Setenv("ERGON_SHARED_CORES_PER_CORE", "4")
+	t.Setenv("ERGON_SHARED_MEM_MB", "8192")
+
+	_, err := Load()
+	if err == nil {
+		t.Error("expected error when shared pool needs more physical cores than total")
+	}
+}
+
+func TestLoadSharedCoresPerCore(t *testing.T) {
+	t.Setenv("ERGON_TOTAL_CPUS", "4")
+	t.Setenv("ERGON_TOTAL_MEM_MB", "8192")
+	t.Setenv("ERGON_SHARED_CORES_PER_CORE", "10")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error: %v", err)
+	}
+	if cfg.SharedCoresPerCore != 10 {
+		t.Errorf("expected 10 shared cores per core, got %d", cfg.SharedCoresPerCore)
+	}
+}
+
+func TestLoadSharedCoresPerCoreDefault(t *testing.T) {
+	t.Setenv("ERGON_TOTAL_CPUS", "4")
+	t.Setenv("ERGON_TOTAL_MEM_MB", "8192")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error: %v", err)
+	}
+	if cfg.SharedCoresPerCore != 4 {
+		t.Errorf("expected default 4 shared cores per core, got %d", cfg.SharedCoresPerCore)
 	}
 }
 
