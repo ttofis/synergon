@@ -158,8 +158,20 @@ func cronsCommand() *cli.Command {
 				},
 			},
 			{
-				Name:      "set-next",
-				Usage:     "Set the next run time for a cron job",
+				Name:  "set-next",
+				Usage: "Set the next run time for a cron job",
+				Description: `Time can be a timestamp (UTC) or a duration from now.
+
+  Timestamps (implied next occurrence):
+    45                next :45 of the current/next hour
+    14-30             next 14:30
+    20-14-30          next 20th at 14:30
+    03-20-14-30       next March 20th at 14:30
+    2026-03-20-14-30  exact date and time
+
+  Durations (from now):
+    30s, 5m, 2h, 1h30m
+    "5 minutes", "2 hours"`,
 				ArgsUsage: "<name> <time>",
 				Action: func(c *cli.Context) error {
 					name := c.Args().First()

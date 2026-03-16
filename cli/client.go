@@ -92,7 +92,7 @@ func (cl *Client) do(method, path string, body any) ([]byte, error) {
 		if json.Unmarshal(data, &errBody) == nil && errBody.Error != "" {
 			return nil, fmt.Errorf("%s", errBody.Error)
 		}
-		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, string(data))
+		return nil, fmt.Errorf("request failed")
 	}
 	return data, nil
 }
@@ -138,7 +138,7 @@ func (cl *Client) doWithStatus(method, path string, body any) ([]byte, int, erro
 		if json.Unmarshal(data, &errBody) == nil && errBody.Error != "" {
 			return nil, resp.StatusCode, fmt.Errorf("%s", errBody.Error)
 		}
-		return nil, resp.StatusCode, fmt.Errorf("HTTP %d: %s", resp.StatusCode, string(data))
+		return nil, resp.StatusCode, fmt.Errorf("request failed")
 	}
 	return data, resp.StatusCode, nil
 }

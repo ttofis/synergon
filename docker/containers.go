@@ -290,11 +290,17 @@ func (m *Manager) watchContainer(id string, req RunRequest, logID int64) {
 	stdout, stderr := m.captureContainerOutput(id)
 
 	if logID > 0 {
-		_ = m.store.FinishLog(logID, exitCode, finishedAt.UTC(), duration)
-		_ = m.store.SaveContainerOutput(logID, stdout, stderr)
+		if err := m.store.FinishLog(logID, exitCode, finishedAt.UTC(), duration); err != nil {
+			slog.Error("failed to finish log", "container", id[:12], "log_id", logID, "error", err)
+		}
+		if err := m.store.SaveContainerOutput(logID, stdout, stderr); err != nil {
+			slog.Error("failed to save container output", "container", id[:12], "log_id", logID, "error", err)
+		}
 	} else {
 		// Reconciled container — find and finish the log by container ID
-		_ = m.store.FinishLogByContainerID(id, exitCode, finishedAt.UTC(), stdout, stderr)
+		if err := m.store.FinishLogByContainerID(id, exitCode, finishedAt.UTC(), stdout, stderr); err != nil {
+			slog.Error("failed to finish reconciled log", "container", id[:12], "error", err)
+		}
 	}
 
 	// Remove the container now that we've captured its output

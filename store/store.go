@@ -26,10 +26,13 @@ func New(path string) (*Store, error) {
 		f.Close()
 	}
 
-	db, err := sql.Open("sqlite", path+"?_journal_mode=WAL")
+	db, err := sql.Open("sqlite", path+"?_journal_mode=WAL&_busy_timeout=5000")
 	if err != nil {
 		return nil, err
 	}
+
+	// Single writer connection eliminates SQLITE_BUSY from write contention.
+	db.SetMaxOpenConns(1)
 
 	if err := db.Ping(); err != nil {
 		return nil, err
