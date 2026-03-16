@@ -2,7 +2,7 @@ openapi: "3.0.3"
 info:
   title: Ergon API
   description: Container orchestration API with resource pooling, image management, environment-scoped secrets, queuing, and cron scheduling.
-  version: "1.4.0"
+  version: "1.5.0"
 
 servers:
   - url: http://localhost:{port}

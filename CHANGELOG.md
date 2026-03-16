@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.5.0
+
+- Remove environment scoping for images (images are now global)
+- Add cron job scheduling for containers
+- Improve command serialization for container runs and queued jobs
+- Fix CLI cron commands and container watcher reliability
+- Improve goroutine lifecycle management with proper cancellation
+- Remove mutation of cores-used tracking from container operations
+- Add dead letter queue for failed queue entries with CLI support
+
 ## v1.4.0
 
 - Add --force flag to container run (skip resource checks, let Docker handle limits)
