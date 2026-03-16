@@ -69,11 +69,15 @@ func containersCommand() *cli.Command {
 					&cli.Int64Flag{Name: "cpus", Required: true, Usage: "Number of CPUs"},
 					&cli.StringFlag{Name: "pool", Usage: "Resource pool: \"dedicated\" (default) or \"shared\""},
 					&cli.BoolFlag{Name: "queue", Aliases: []string{"q"}, Usage: "Queue the container to run when resources are available"},
+					&cli.BoolFlag{Name: "force", Aliases: []string{"f"}, Usage: "Skip resource checks, let Docker handle limits"},
 				},
 				Action: func(c *cli.Context) error {
 					image := c.Args().First()
 					if image == "" {
 						return fmt.Errorf("image name required")
+					}
+					if c.Bool("queue") && c.Bool("force") {
+						return fmt.Errorf("--queue and --force cannot be used together")
 					}
 					// Everything after the image arg is the command; strip leading "--" separator
 					var cmd []string
@@ -94,6 +98,7 @@ func containersCommand() *cli.Command {
 						CPUs:        c.Int64("cpus"),
 						Pool:        c.String("pool"),
 						Queue:       c.Bool("queue"),
+						Force:       c.Bool("force"),
 					})
 					if err != nil {
 						return err

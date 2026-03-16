@@ -64,7 +64,11 @@ components:
         queue:
           type: boolean
           default: false
-          description: "If true, queue the container to run when resources are available instead of failing immediately."
+          description: "If true, queue the container to run when resources are available instead of failing immediately. Cannot be combined with force."
+        force:
+          type: boolean
+          default: false
+          description: "If true, skip all resource checks and let Docker handle limits directly. Cannot be combined with queue."
 
     RunResponse:
       type: object

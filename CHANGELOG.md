@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.4.0
+
+- Add --force flag to container run (skip resource checks, let Docker handle limits)
+- Refactor Run into smaller functions (validateRequest, checkResources, acquireResources, createContainer)
+
 ## v1.3.0
 
 - Add container run queue with FIFO scheduling

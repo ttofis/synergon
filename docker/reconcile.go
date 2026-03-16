@@ -56,6 +56,8 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 			slog.Warn("reconcile: container missing resource labels", "container", c.ID[:12])
 		}
 
+		forced := labels["ergon.force"] == "true"
+
 		req := RunRequest{
 			Image:       c.Image,
 			Name:        labels["ergon.name"],
@@ -64,6 +66,7 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 			CPUs:        cpus,
 			Pool:        pool,
 			TimeoutSec:  timeoutSec,
+			Force:       forced,
 		}
 
 		if timeoutSec > 0 {

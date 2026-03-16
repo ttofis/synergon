@@ -24,6 +24,9 @@ func runContainer(mgr *docker.Manager, s *store.Store) echo.HandlerFunc {
 		if req.Environment == "" {
 			req.Environment = "global"
 		}
+		if req.Queue && req.Force {
+			return c.JSON(http.StatusBadRequest, map[string]string{"error": "--queue and --force cannot be used together"})
+		}
 
 		resp, err := mgr.Run(c.Request().Context(), req.RunRequest)
 		if err != nil {
@@ -69,6 +72,7 @@ func runContainer(mgr *docker.Manager, s *store.Store) echo.HandlerFunc {
 			"pool", req.Pool,
 			"cpus", req.CPUs,
 			"memory_mb", req.MemoryMB,
+			"force", req.Force,
 		)
 		return c.JSON(http.StatusCreated, resp)
 	}

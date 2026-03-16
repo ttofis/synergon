@@ -15,9 +15,8 @@ import (
 	"github.com/docker/docker/pkg/stdcopy"
 )
 
-// Run creates and starts a container, respecting resource limits.
-// The image must have been previously pulled via PullImage.
-func (m *Manager) Run(ctx context.Context, req RunRequest) (*RunResponse, error) {
+// validateRequest checks that the run request fields are valid.
+func (m *Manager) validateRequest(ctx context.Context, req *RunRequest) error {
 	if req.Environment == "" {
 		req.Environment = "global"
 	}
@@ -25,127 +24,129 @@ func (m *Manager) Run(ctx context.Context, req RunRequest) (*RunResponse, error)
 		req.Pool = "dedicated"
 	}
 	if req.Pool != "dedicated" && req.Pool != "shared" {
-		return nil, fmt.Errorf("pool must be \"dedicated\" or \"shared\"")
+		return fmt.Errorf("pool must be \"dedicated\" or \"shared\"")
 	}
 	if req.MemoryMB <= 0 {
-		return nil, fmt.Errorf("memory_mb is required and must be > 0")
+		return fmt.Errorf("memory_mb is required and must be > 0")
 	}
 	if req.CPUs <= 0 {
-		return nil, fmt.Errorf("cpus is required and must be > 0")
+		return fmt.Errorf("cpus is required and must be > 0")
 	}
-
-	// Validate pool is enabled
-	if req.Pool == "dedicated" && m.cfg.DedicatedCPUs == 0 {
-		return nil, fmt.Errorf("dedicated pool is disabled (0 cores allocated)")
+	if !req.Force {
+		if req.Pool == "dedicated" && m.cfg.DedicatedCPUs == 0 {
+			return fmt.Errorf("dedicated pool is disabled (0 cores allocated)")
+		}
+		if req.Pool == "shared" && m.cfg.SharedCPUs == 0 {
+			return fmt.Errorf("shared pool is disabled (0 cores allocated)")
+		}
 	}
-	if req.Pool == "shared" && m.cfg.SharedCPUs == 0 {
-		return nil, fmt.Errorf("shared pool is disabled (0 cores allocated)")
-	}
-
-	// Default to :latest if no tag is specified
 	if !strings.Contains(req.Image, ":") {
 		req.Image = req.Image + ":latest"
 	}
-
-	// Verify the image exists locally
 	if _, err := m.cli.ImageInspect(ctx, req.Image); err != nil {
-		return nil, fmt.Errorf("image %q not found locally — pull it first", req.Image)
+		return fmt.Errorf("image %q not found locally — pull it first", req.Image)
 	}
-
-	// Check for name conflicts with running containers.
-	// Done outside the lock since it calls Docker, but we re-check
-	// pending names under the lock below to prevent races.
 	if req.Name != "" {
 		if conflict, err := m.isNameInUse(ctx, req.Name); err != nil {
-			return nil, fmt.Errorf("checking container name: %w", err)
+			return fmt.Errorf("checking container name: %w", err)
 		} else if conflict {
-			return nil, fmt.Errorf("a container with name %q is already running", req.Name)
+			return fmt.Errorf("a container with name %q is already running", req.Name)
 		}
 	}
+	return nil
+}
 
-	m.mu.Lock()
-
-	// Atomically claim the name so concurrent requests for the same name
-	// are rejected even before the container starts.
-	if req.Name != "" {
-		if _, taken := m.pendingNames[req.Name]; taken {
-			m.mu.Unlock()
-			return nil, fmt.Errorf("a container with name %q is already being started", req.Name)
-		}
-		m.pendingNames[req.Name] = struct{}{}
-	}
-
+// checkResources verifies resource limits under lock. Must be called with m.mu held.
+// Returns an error if limits would be exceeded.
+func (m *Manager) checkResources(req RunRequest) error {
 	if m.cfg.MaxContainers > 0 && m.runningCount >= m.cfg.MaxContainers {
-		m.releasePendingName(req.Name)
-		m.mu.Unlock()
-		return nil, fmt.Errorf("max container limit reached (%d)", m.cfg.MaxContainers)
+		return fmt.Errorf("max container limit reached (%d)", m.cfg.MaxContainers)
 	}
-
-	// Memory check (unified across pools)
 	if m.cfg.MaxMemPerContainerMB > 0 && req.MemoryMB > m.cfg.MaxMemPerContainerMB {
-		m.releasePendingName(req.Name)
-		m.mu.Unlock()
-		return nil, fmt.Errorf("container memory %dMB exceeds per-container limit %dMB",
+		return fmt.Errorf("container memory %dMB exceeds per-container limit %dMB",
 			req.MemoryMB, m.cfg.MaxMemPerContainerMB)
 	}
 	if m.allocatedMemMB+req.MemoryMB > m.cfg.TotalMemMB {
-		m.releasePendingName(req.Name)
-		m.mu.Unlock()
-		return nil, fmt.Errorf("insufficient memory: requested %dMB, available %dMB",
+		return fmt.Errorf("insufficient memory: requested %dMB, available %dMB",
 			req.MemoryMB, m.cfg.TotalMemMB-m.allocatedMemMB)
 	}
-
-	// CPU check (pool-specific + physical core constraint)
 	switch req.Pool {
 	case "dedicated":
 		if m.dedicatedCPUs+req.CPUs > m.cfg.DedicatedCPUs {
-			m.releasePendingName(req.Name)
-			m.mu.Unlock()
-			return nil, fmt.Errorf("insufficient dedicated CPUs: requested %d, available %d",
+			return fmt.Errorf("insufficient dedicated CPUs: requested %d, available %d",
 				req.CPUs, m.cfg.DedicatedCPUs-m.dedicatedCPUs)
 		}
 		m.dedicatedCPUs += req.CPUs
 		if needed := m.physicalCoresUsed(); needed > m.cfg.TotalCPUs {
 			m.dedicatedCPUs -= req.CPUs
-			m.releasePendingName(req.Name)
-			m.mu.Unlock()
-			return nil, fmt.Errorf("insufficient physical cores: would need %d, total %d",
+			return fmt.Errorf("insufficient physical cores: would need %d, total %d",
 				needed, m.cfg.TotalCPUs)
 		}
+		m.dedicatedCPUs -= req.CPUs
 	case "shared":
 		sharedCap := m.cfg.SharedCPUs * m.cfg.SharedCoresPerCore
 		if m.sharedCPUs+req.CPUs > sharedCap {
-			m.releasePendingName(req.Name)
-			m.mu.Unlock()
-			return nil, fmt.Errorf("insufficient shared CPUs: requested %d, available %d",
+			return fmt.Errorf("insufficient shared CPUs: requested %d, available %d",
 				req.CPUs, sharedCap-m.sharedCPUs)
 		}
 		m.sharedCPUs += req.CPUs
 		if needed := m.physicalCoresUsed(); needed > m.cfg.TotalCPUs {
 			m.sharedCPUs -= req.CPUs
-			m.releasePendingName(req.Name)
-			m.mu.Unlock()
-			return nil, fmt.Errorf("insufficient physical cores: would need %d, total %d",
+			return fmt.Errorf("insufficient physical cores: would need %d, total %d",
 				needed, m.cfg.TotalCPUs)
+		}
+		m.sharedCPUs -= req.CPUs
+	}
+	return nil
+}
+
+// allocateResources increments resource counters. Must be called with m.mu held.
+func (m *Manager) allocateResources(req RunRequest) {
+	switch req.Pool {
+	case "dedicated":
+		m.dedicatedCPUs += req.CPUs
+	case "shared":
+		m.sharedCPUs += req.CPUs
+	}
+	m.allocatedMemMB += req.MemoryMB
+	m.runningCount++
+}
+
+// acquireResources claims the name, checks limits (unless forced), and allocates.
+// Returns an error if the container cannot be started.
+func (m *Manager) acquireResources(req RunRequest) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if req.Name != "" {
+		if _, taken := m.pendingNames[req.Name]; taken {
+			return fmt.Errorf("a container with name %q is already being started", req.Name)
+		}
+		m.pendingNames[req.Name] = struct{}{}
+	}
+
+	if !req.Force {
+		if err := m.checkResources(req); err != nil {
+			m.releasePendingName(req.Name)
+			return err
 		}
 	}
 
-	m.allocatedMemMB += req.MemoryMB
-	m.runningCount++
-	m.mu.Unlock()
+	m.allocateResources(req)
+	return nil
+}
 
-	// Build environment variables: global + environment-specific (env wins on conflict)
+// createContainer builds the Docker config and creates+starts the container.
+func (m *Manager) createContainer(ctx context.Context, req RunRequest) (string, error) {
 	envVars, err := m.envVarsForContainer(req.Environment)
 	if err != nil {
-		m.releaseResources(req)
-		return nil, fmt.Errorf("resolving env vars: %w", err)
+		return "", fmt.Errorf("resolving env vars: %w", err)
 	}
 
 	nanoCPUs := req.CPUs * 1e9
 	if req.Pool == "shared" {
 		nanoCPUs = req.CPUs * 1e9 / m.cfg.SharedCoresPerCore
 	}
-	memBytes := req.MemoryMB * 1024 * 1024
 
 	labels := map[string]string{
 		"managed-by":        "ergon",
@@ -158,6 +159,9 @@ func (m *Manager) Run(ctx context.Context, req RunRequest) (*RunResponse, error)
 	if req.Name != "" {
 		labels["ergon.name"] = req.Name
 	}
+	if req.Force {
+		labels["ergon.force"] = "true"
+	}
 
 	containerCfg := &container.Config{
 		Image:  req.Image,
@@ -168,31 +172,47 @@ func (m *Manager) Run(ctx context.Context, req RunRequest) (*RunResponse, error)
 	hostCfg := &container.HostConfig{
 		Resources: container.Resources{
 			NanoCPUs: nanoCPUs,
-			Memory:   memBytes,
+			Memory:   req.MemoryMB * 1024 * 1024,
 		},
 	}
 
 	resp, err := m.cli.ContainerCreate(ctx, containerCfg, hostCfg, nil, nil, req.Name)
 	if err != nil {
-		m.releaseResources(req)
-		return nil, fmt.Errorf("create container: %w", err)
+		return "", fmt.Errorf("create container: %w", err)
+	}
+	if err := m.cli.ContainerStart(ctx, resp.ID, container.StartOptions{}); err != nil {
+		return "", fmt.Errorf("start container: %w", err)
+	}
+	return resp.ID, nil
+}
+
+// Run creates and starts a container, respecting resource limits.
+// The image must have been previously pulled via PullImage.
+func (m *Manager) Run(ctx context.Context, req RunRequest) (*RunResponse, error) {
+	if err := m.validateRequest(ctx, &req); err != nil {
+		return nil, err
 	}
 
-	if err := m.cli.ContainerStart(ctx, resp.ID, container.StartOptions{}); err != nil {
+	if err := m.acquireResources(req); err != nil {
+		return nil, err
+	}
+
+	containerID, err := m.createContainer(ctx, req)
+	if err != nil {
 		m.releaseResources(req)
-		return nil, fmt.Errorf("start container: %w", err)
+		return nil, err
 	}
 
 	cmdStr := fmt.Sprintf("%v", req.Command)
-	logID, err := m.store.InsertLog(req.ActionID, resp.ID, req.Name, req.Image, cmdStr, req.Environment)
+	logID, err := m.store.InsertLog(req.ActionID, containerID, req.Name, req.Image, cmdStr, req.Environment)
 	if err != nil {
-		slog.Error("failed to insert log", "container", resp.ID[:12], "error", err)
+		slog.Error("failed to insert log", "container", containerID[:12], "error", err)
 	}
 
-	go m.watchContainer(resp.ID, req, logID)
+	go m.watchContainer(containerID, req, logID)
 
 	return &RunResponse{
-		ContainerID: resp.ID,
+		ContainerID: containerID,
 		LogID:       logID,
 	}, nil
 }

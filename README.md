@@ -300,6 +300,9 @@ ergon containers list
 # Remove a container
 ergon containers rm <container-id>
 
+# Force-run a container, ignoring all resource limits
+ergon containers run alpine:latest --memory 256 --cpus 1 --force -- echo hello
+
 # Queue a container to run when resources are available
 ergon containers run alpine:latest --memory 256 --cpus 1 --queue -- echo hello
 

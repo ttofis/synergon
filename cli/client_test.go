@@ -381,6 +381,37 @@ func TestClient_ActionsWithBefore(t *testing.T) {
 	}
 }
 
+func TestClient_RunContainerWithForce(t *testing.T) {
+	cl := testServer(t, func(w http.ResponseWriter, r *http.Request) {
+		assertRequest(t, r, "POST", "/containers/run")
+		var body RunContainerRequest
+		json.NewDecoder(r.Body).Decode(&body)
+		if !body.Force {
+			t.Errorf("expected force=true")
+		}
+		w.WriteHeader(201)
+		w.Write([]byte(`{"container_id":"abc123","log_id":1}`))
+	})
+
+	data, status, err := cl.RunContainer(RunContainerRequest{
+		Image:    "alpine",
+		MemoryMB: 512,
+		CPUs:     1,
+		Force:    true,
+	})
+	if err != nil {
+		t.Fatalf("RunContainer with force: %v", err)
+	}
+	if status != 201 {
+		t.Errorf("got status=%d, want 201", status)
+	}
+	var result map[string]any
+	json.Unmarshal(data, &result)
+	if result["container_id"] != "abc123" {
+		t.Errorf("got container_id=%v", result["container_id"])
+	}
+}
+
 func TestClient_RunContainerWithQueue(t *testing.T) {
 	cl := testServer(t, func(w http.ResponseWriter, r *http.Request) {
 		assertRequest(t, r, "POST", "/containers/run")

@@ -181,6 +181,7 @@ type RunContainerRequest struct {
 	CPUs        int64    `json:"cpus"`
 	Pool        string   `json:"pool,omitempty"`
 	Queue       bool     `json:"queue,omitempty"`
+	Force       bool     `json:"force,omitempty"`
 }
 
 func (cl *Client) ListContainers(environment string) ([]byte, error) {
