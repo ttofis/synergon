@@ -2,6 +2,7 @@ package api
 
 import (
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -138,7 +139,11 @@ func createCron(s *store.Store) echo.HandlerFunc {
 			return c.JSON(http.StatusBadRequest, map[string]string{"error": err.Error()})
 		}
 
-		cmdStr := fmt.Sprintf("%v", req.Command)
+		cmdStr := "[]"
+		if len(req.Command) > 0 {
+			cmdBytes, _ := json.Marshal(req.Command)
+			cmdStr = string(cmdBytes)
+		}
 		env := req.Environment
 		if env == "" {
 			env = "global"

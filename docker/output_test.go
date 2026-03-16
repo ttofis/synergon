@@ -53,3 +53,35 @@ func TestLimitedBuffer(t *testing.T) {
 		t.Errorf("expected len still 10, got %d", lb.buf.Len())
 	}
 }
+
+func TestParseCommand(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		want  []string
+	}{
+		{"empty", "", nil},
+		{"empty brackets", "[]", nil},
+		{"json format", `["echo","hello world","foo"]`, []string{"echo", "hello world", "foo"}},
+		{"json single", `["echo"]`, []string{"echo"}},
+		{"json empty array", `[]`, nil},
+		{"legacy format", "[echo hello world]", []string{"echo", "hello", "world"}},
+		{"legacy single", "[echo]", []string{"echo"}},
+		{"plain string", "echo", []string{"echo"}},
+		{"null", "null", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := parseCommand(tt.input)
+			if len(got) != len(tt.want) {
+				t.Errorf("parseCommand(%q) = %v, want %v", tt.input, got, tt.want)
+				return
+			}
+			for i := range got {
+				if got[i] != tt.want[i] {
+					t.Errorf("parseCommand(%q)[%d] = %q, want %q", tt.input, i, got[i], tt.want[i])
+				}
+			}
+		})
+	}
+}

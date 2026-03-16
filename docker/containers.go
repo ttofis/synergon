@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"strconv"
@@ -203,7 +204,11 @@ func (m *Manager) Run(ctx context.Context, req RunRequest) (*RunResponse, error)
 		return nil, err
 	}
 
-	cmdStr := fmt.Sprintf("%v", req.Command)
+	cmdStr := "[]"
+	if len(req.Command) > 0 {
+		cmdBytes, _ := json.Marshal(req.Command)
+		cmdStr = string(cmdBytes)
+	}
 	logID, err := m.store.InsertLog(req.ActionID, containerID, req.Name, req.Image, cmdStr, req.Environment)
 	if err != nil {
 		slog.Error("failed to insert log", "container", containerID[:12], "error", err)

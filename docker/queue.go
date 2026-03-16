@@ -2,6 +2,7 @@ package docker
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"time"
@@ -90,27 +91,22 @@ func (m *Manager) processQueue(ctx context.Context) {
 	}
 }
 
-// parseCommand converts the stored command string (fmt.Sprintf("%v", []string{...}))
-// back into a []string. The format is "[arg1 arg2 ...]".
 func parseCommand(s string) []string {
-	if len(s) < 2 || s[0] != '[' || s[len(s)-1] != ']' {
-		if s == "" || s == "[]" {
-			return nil
-		}
-		return []string{s}
-	}
-	inner := s[1 : len(s)-1]
-	if inner == "" {
+	if s == "" || s == "[]" {
 		return nil
 	}
-	// Split on spaces — matches how fmt.Sprintf("%v", []string{...}) formats slices
-	var parts []string
-	for _, p := range splitFields(inner) {
-		if p != "" {
-			parts = append(parts, p)
-		}
+	var args []string
+	if json.Unmarshal([]byte(s), &args) == nil {
+		return args
 	}
-	return parts
+	if len(s) >= 2 && s[0] == '[' && s[len(s)-1] == ']' {
+		inner := s[1 : len(s)-1]
+		if inner == "" {
+			return nil
+		}
+		return splitFields(inner)
+	}
+	return []string{s}
 }
 
 // splitFields splits a string on whitespace, similar to strings.Fields.
@@ -179,7 +175,11 @@ func (m *Manager) Enqueue(req EnqueueRequest) (*EnqueueResponse, error) {
 		return nil, fmt.Errorf("shared pool is disabled (0 cores allocated)")
 	}
 
-	cmdStr := fmt.Sprintf("%v", req.Command)
+	cmdStr := "[]"
+	if len(req.Command) > 0 {
+		cmdBytes, _ := json.Marshal(req.Command)
+		cmdStr = string(cmdBytes)
+	}
 	id, err := m.store.EnqueueContainer(req.Image, cmdStr, req.Name, req.Environment, req.TimeoutSec, req.MemoryMB, req.CPUs, req.Pool)
 	if err != nil {
 		return nil, fmt.Errorf("enqueue: %w", err)
