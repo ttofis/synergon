@@ -281,14 +281,13 @@ func TestRecentActionsMaxLimit(t *testing.T) {
 
 func TestListImages(t *testing.T) {
 	s := tempStore(t)
-	s.CreateEnvironment("staging")
 
-	s.RecordImagePull("alpine:latest", "sha256:aaa", "global", 7)
-	s.RecordImagePull("nginx:latest", "sha256:bbb", "staging", 7)
-	s.RecordImagePull("alpine:latest", "sha256:ccc", "global", 7) // newer digest
+	s.RecordImagePull("alpine:latest", "sha256:aaa", 7)
+	s.RecordImagePull("nginx:latest", "sha256:bbb", 7)
+	s.RecordImagePull("alpine:latest", "sha256:ccc", 7) // newer digest
 
-	// List all — environment param is ignored, all images returned
-	all, err := s.ListImages("")
+	// List all images
+	all, err := s.ListImages()
 	if err != nil {
 		t.Fatalf("ListImages: %v", err)
 	}
@@ -302,21 +301,12 @@ func TestListImages(t *testing.T) {
 			t.Errorf("expected latest digest sha256:ccc for alpine, got %s", img.Digest)
 		}
 	}
-
-	// Passing an environment still returns all images
-	allAgain, err := s.ListImages("staging")
-	if err != nil {
-		t.Fatalf("ListImages staging: %v", err)
-	}
-	if len(allAgain) != 2 {
-		t.Fatalf("expected 2 images regardless of environment filter, got %d", len(allAgain))
-	}
 }
 
 func TestListImagesEmpty(t *testing.T) {
 	s := tempStore(t)
 
-	images, err := s.ListImages("global")
+	images, err := s.ListImages()
 	if err != nil {
 		t.Fatalf("ListImages: %v", err)
 	}
@@ -332,12 +322,12 @@ func TestListImagesEmpty(t *testing.T) {
 func TestRecordImagePull(t *testing.T) {
 	s := tempStore(t)
 
-	err := s.RecordImagePull("alpine:latest", "sha256:aaa", "global", 7)
+	err := s.RecordImagePull("alpine:latest", "sha256:aaa", 7)
 	if err != nil {
 		t.Fatalf("RecordImagePull: %v", err)
 	}
 
-	pulls, err := s.ImagePullHistory("alpine:latest", 10, "global")
+	pulls, err := s.ImagePullHistory("alpine:latest", 10)
 	if err != nil {
 		t.Fatalf("ImagePullHistory: %v", err)
 	}
@@ -350,22 +340,19 @@ func TestRecordImagePull(t *testing.T) {
 	if pulls[0].Digest != "sha256:aaa" {
 		t.Errorf("expected sha256:aaa, got %s", pulls[0].Digest)
 	}
-	if pulls[0].Environment != "global" {
-		t.Errorf("expected global, got %s", pulls[0].Environment)
-	}
 }
 
 func TestRecordImagePullPrunes(t *testing.T) {
 	s := tempStore(t)
 
 	for i := range 5 {
-		err := s.RecordImagePull("alpine:latest", fmt.Sprintf("sha256:%d", i), "global", 3)
+		err := s.RecordImagePull("alpine:latest", fmt.Sprintf("sha256:%d", i), 3)
 		if err != nil {
 			t.Fatalf("RecordImagePull(%d): %v", i, err)
 		}
 	}
 
-	pulls, err := s.ImagePullHistory("alpine:latest", 10, "global")
+	pulls, err := s.ImagePullHistory("alpine:latest", 10)
 	if err != nil {
 		t.Fatalf("ImagePullHistory: %v", err)
 	}
@@ -380,7 +367,7 @@ func TestRecordImagePullPrunes(t *testing.T) {
 func TestImagePullHistoryDefaultLimit(t *testing.T) {
 	s := tempStore(t)
 
-	pulls, err := s.ImagePullHistory("nonexistent", 0, "global")
+	pulls, err := s.ImagePullHistory("nonexistent", 0)
 	if err != nil {
 		t.Fatalf("ImagePullHistory: %v", err)
 	}
@@ -401,10 +388,9 @@ func TestIsImageAllowed(t *testing.T) {
 		t.Error("expected not allowed before any pull")
 	}
 
-	// Pull in any environment
-	s.RecordImagePull("alpine:latest", "sha256:aaa", "staging", 7)
+	s.RecordImagePull("alpine:latest", "sha256:aaa", 7)
 
-	// Should be allowed regardless of which environment it was pulled in
+	// Should be allowed after pull
 	allowed, _ = s.IsImageAllowed("alpine:latest")
 	if !allowed {
 		t.Error("expected allowed after pull")
@@ -420,19 +406,19 @@ func TestIsImageAllowed(t *testing.T) {
 func TestPreviousPullDigest(t *testing.T) {
 	s := tempStore(t)
 
-	_, err := s.PreviousPullDigest("alpine:latest", "global")
+	_, err := s.PreviousPullDigest("alpine:latest")
 	if err == nil {
 		t.Fatal("expected error when no previous pull exists")
 	}
 
-	s.RecordImagePull("alpine:latest", "sha256:aaa", "global", 7)
-	_, err = s.PreviousPullDigest("alpine:latest", "global")
+	s.RecordImagePull("alpine:latest", "sha256:aaa", 7)
+	_, err = s.PreviousPullDigest("alpine:latest")
 	if err == nil {
 		t.Fatal("expected error with only one pull")
 	}
 
-	s.RecordImagePull("alpine:latest", "sha256:bbb", "global", 7)
-	digest, err := s.PreviousPullDigest("alpine:latest", "global")
+	s.RecordImagePull("alpine:latest", "sha256:bbb", 7)
+	digest, err := s.PreviousPullDigest("alpine:latest")
 	if err != nil {
 		t.Fatalf("PreviousPullDigest: %v", err)
 	}
@@ -577,45 +563,29 @@ func TestRecentActionsEnvironmentFilter(t *testing.T) {
 
 func TestCreateAndListImagePolls(t *testing.T) {
 	s := tempStore(t)
-	s.CreateEnvironment("staging")
 
-	if err := s.CreateImagePoll("alpine:latest", "global", 600); err != nil {
+	if err := s.CreateImagePoll("alpine:latest", 600); err != nil {
 		t.Fatalf("CreateImagePoll: %v", err)
 	}
-	if err := s.CreateImagePoll("nginx:latest", "staging", 300); err != nil {
+	if err := s.CreateImagePoll("nginx:latest", 300); err != nil {
 		t.Fatalf("CreateImagePoll: %v", err)
 	}
 
 	// List all
-	all, err := s.ListImagePolls("global")
+	all, err := s.ListImagePolls()
 	if err != nil {
 		t.Fatalf("ListImagePolls: %v", err)
 	}
 	if len(all) != 2 {
 		t.Fatalf("expected 2 polls, got %d", len(all))
 	}
-
-	// List by environment
-	staging, err := s.ListImagePolls("staging")
-	if err != nil {
-		t.Fatalf("ListImagePolls staging: %v", err)
-	}
-	if len(staging) != 1 {
-		t.Fatalf("expected 1 staging poll, got %d", len(staging))
-	}
-	if staging[0].Image != "nginx:latest" {
-		t.Errorf("expected nginx:latest, got %s", staging[0].Image)
-	}
-	if staging[0].IntervalSec != 300 {
-		t.Errorf("expected interval 300, got %d", staging[0].IntervalSec)
-	}
 }
 
 func TestCreateImagePollDuplicate(t *testing.T) {
 	s := tempStore(t)
 
-	s.CreateImagePoll("alpine:latest", "global", 600)
-	err := s.CreateImagePoll("alpine:latest", "global", 300)
+	s.CreateImagePoll("alpine:latest", 600)
+	err := s.CreateImagePoll("alpine:latest", 300)
 	if err == nil {
 		t.Error("expected error creating duplicate poll")
 	}
@@ -624,10 +594,10 @@ func TestCreateImagePollDuplicate(t *testing.T) {
 func TestCreateImagePollInvalidInterval(t *testing.T) {
 	s := tempStore(t)
 
-	if err := s.CreateImagePoll("alpine:latest", "global", 0); err == nil {
+	if err := s.CreateImagePoll("alpine:latest", 0); err == nil {
 		t.Error("expected error for zero interval")
 	}
-	if err := s.CreateImagePoll("alpine:latest", "global", -1); err == nil {
+	if err := s.CreateImagePoll("alpine:latest", -1); err == nil {
 		t.Error("expected error for negative interval")
 	}
 }
@@ -635,13 +605,13 @@ func TestCreateImagePollInvalidInterval(t *testing.T) {
 func TestUpdateImagePoll(t *testing.T) {
 	s := tempStore(t)
 
-	s.CreateImagePoll("alpine:latest", "global", 600)
+	s.CreateImagePoll("alpine:latest", 600)
 
-	if err := s.UpdateImagePoll("alpine:latest", "global", 120); err != nil {
+	if err := s.UpdateImagePoll("alpine:latest", 120); err != nil {
 		t.Fatalf("UpdateImagePoll: %v", err)
 	}
 
-	polls, _ := s.ListImagePolls("global")
+	polls, _ := s.ListImagePolls()
 	if len(polls) != 1 {
 		t.Fatalf("expected 1 poll, got %d", len(polls))
 	}
@@ -653,7 +623,7 @@ func TestUpdateImagePoll(t *testing.T) {
 func TestUpdateImagePollNotFound(t *testing.T) {
 	s := tempStore(t)
 
-	err := s.UpdateImagePoll("nonexistent:latest", "global", 120)
+	err := s.UpdateImagePoll("nonexistent:latest", 120)
 	if err == nil {
 		t.Error("expected error updating nonexistent poll")
 	}
@@ -662,13 +632,13 @@ func TestUpdateImagePollNotFound(t *testing.T) {
 func TestDeleteImagePoll(t *testing.T) {
 	s := tempStore(t)
 
-	s.CreateImagePoll("alpine:latest", "global", 600)
+	s.CreateImagePoll("alpine:latest", 600)
 
-	if err := s.DeleteImagePoll("alpine:latest", "global"); err != nil {
+	if err := s.DeleteImagePoll("alpine:latest"); err != nil {
 		t.Fatalf("DeleteImagePoll: %v", err)
 	}
 
-	polls, _ := s.ListImagePolls("global")
+	polls, _ := s.ListImagePolls()
 	if len(polls) != 0 {
 		t.Errorf("expected 0 polls after delete, got %d", len(polls))
 	}
@@ -677,26 +647,9 @@ func TestDeleteImagePoll(t *testing.T) {
 func TestDeleteImagePollNotFound(t *testing.T) {
 	s := tempStore(t)
 
-	err := s.DeleteImagePoll("nonexistent:latest", "global")
+	err := s.DeleteImagePoll("nonexistent:latest")
 	if err == nil {
 		t.Error("expected error deleting nonexistent poll")
-	}
-}
-
-func TestDeleteEnvironmentCleansUpPolls(t *testing.T) {
-	s := tempStore(t)
-	s.CreateEnvironment("staging")
-
-	s.CreateImagePoll("alpine:latest", "staging", 600)
-	s.CreateImagePoll("nginx:latest", "staging", 300)
-
-	if err := s.DeleteEnvironment("staging"); err != nil {
-		t.Fatalf("DeleteEnvironment: %v", err)
-	}
-
-	polls, _ := s.ListImagePolls("staging")
-	if len(polls) != 0 {
-		t.Errorf("expected 0 polls after env deletion, got %d", len(polls))
 	}
 }
 
@@ -704,7 +657,7 @@ func TestDueImagePolls(t *testing.T) {
 	s := tempStore(t)
 
 	// Create a poll that has never been checked — should be due immediately
-	s.CreateImagePoll("alpine:latest", "global", 600)
+	s.CreateImagePoll("alpine:latest", 600)
 
 	due, err := s.DueImagePolls()
 	if err != nil {
@@ -736,16 +689,16 @@ func TestDueImagePolls(t *testing.T) {
 func TestTouchImagePoll(t *testing.T) {
 	s := tempStore(t)
 
-	s.CreateImagePoll("alpine:latest", "global", 600)
+	s.CreateImagePoll("alpine:latest", 600)
 
-	polls, _ := s.ListImagePolls("global")
+	polls, _ := s.ListImagePolls()
 	if polls[0].LastCheckedAt != nil {
 		t.Error("expected nil last_checked_at before touch")
 	}
 
 	s.TouchImagePoll(polls[0].ID)
 
-	polls, _ = s.ListImagePolls("global")
+	polls, _ = s.ListImagePolls()
 	if polls[0].LastCheckedAt == nil {
 		t.Error("expected non-nil last_checked_at after touch")
 	}

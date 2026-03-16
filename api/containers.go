@@ -99,7 +99,8 @@ func deleteContainer(mgr *docker.Manager, s *store.Store) echo.HandlerFunc {
 		recordAction(s, c, "containers.delete", idOrName, "")
 
 		if err := mgr.Delete(c.Request().Context(), idOrName); err != nil {
-			return c.JSON(http.StatusConflict, map[string]string{"error": err.Error()})
+			slog.Error("failed to delete container", "container", idOrName, "error", err)
+			return c.JSON(http.StatusConflict, map[string]string{"error": "failed to delete container"})
 		}
 		slog.Info("container deleted", "container", idOrName)
 		return c.JSON(http.StatusOK, map[string]string{"status": "stopped", "container_id": idOrName})

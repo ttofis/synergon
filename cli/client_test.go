@@ -173,13 +173,10 @@ func TestClient_RemoveContainer(t *testing.T) {
 func TestClient_ListImages(t *testing.T) {
 	cl := testServer(t, func(w http.ResponseWriter, r *http.Request) {
 		assertRequest(t, r, "GET", "/images")
-		if r.URL.Query().Get("environment") != "staging" {
-			t.Errorf("expected environment=staging, got %q", r.URL.Query().Get("environment"))
-		}
 		w.Write([]byte(`{"images":[{"image":"alpine:latest"}]}`))
 	})
 
-	data, err := cl.ListImages("staging")
+	data, err := cl.ListImages()
 	if err != nil {
 		t.Fatalf("ListImages: %v", err)
 	}
@@ -199,13 +196,10 @@ func TestClient_PullImage(t *testing.T) {
 		if body.Image != "alpine:latest" {
 			t.Errorf("got image=%q", body.Image)
 		}
-		if body.Environment != "prod" {
-			t.Errorf("got env=%q", body.Environment)
-		}
 		w.Write([]byte(`{"status":"pulled"}`))
 	})
 
-	_, err := cl.PullImage("alpine:latest", "prod")
+	_, err := cl.PullImage("alpine:latest")
 	if err != nil {
 		t.Fatalf("PullImage: %v", err)
 	}
@@ -238,7 +232,7 @@ func TestClient_CreateImagePoll(t *testing.T) {
 		w.Write([]byte(`{"status":"created"}`))
 	})
 
-	_, err := cl.CreateImagePoll("alpine", "global", 300)
+	_, err := cl.CreateImagePoll("alpine", 300)
 	if err != nil {
 		t.Fatalf("CreateImagePoll: %v", err)
 	}

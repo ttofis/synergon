@@ -184,8 +184,6 @@ components:
           type: string
         digest:
           type: string
-        environment:
-          type: string
         pulled_at:
           type: string
           format: date-time
@@ -196,9 +194,6 @@ components:
       properties:
         image:
           type: string
-        environment:
-          type: string
-          default: "global"
 
     PullImageResponse:
       type: object
@@ -210,8 +205,6 @@ components:
           type: string
         digest:
           type: string
-        environment:
-          type: string
 
     RevertImageRequest:
       type: object
@@ -219,9 +212,6 @@ components:
       properties:
         image:
           type: string
-        environment:
-          type: string
-          default: "global"
 
     RevertImageResponse:
       type: object
@@ -233,8 +223,6 @@ components:
           type: string
         digest:
           type: string
-        environment:
-          type: string
 
     ImagePollConfig:
       type: object
@@ -243,8 +231,6 @@ components:
           type: integer
           format: int64
         image:
-          type: string
-        environment:
           type: string
         interval_sec:
           type: integer
@@ -262,9 +248,6 @@ components:
       properties:
         image:
           type: string
-        environment:
-          type: string
-          default: "global"
         interval_sec:
           type: integer
           minimum: 1
@@ -277,8 +260,6 @@ components:
           example: created
         image:
           type: string
-        environment:
-          type: string
         interval_sec:
           type: integer
 
@@ -288,9 +269,6 @@ components:
       properties:
         image:
           type: string
-        environment:
-          type: string
-          default: "global"
         interval_sec:
           type: integer
           minimum: 1
@@ -303,8 +281,6 @@ components:
           example: updated
         image:
           type: string
-        environment:
-          type: string
         interval_sec:
           type: integer
 
@@ -314,9 +290,6 @@ components:
       properties:
         image:
           type: string
-        environment:
-          type: string
-          default: "global"
 
     DeleteImagePollResponse:
       type: object
@@ -325,8 +298,6 @@ components:
           type: string
           example: deleted
         image:
-          type: string
-        environment:
           type: string
 
     RegistryCredentials:
@@ -680,11 +651,6 @@ paths:
     get:
       tags: [Images]
       summary: List images
-      parameters:
-        - name: environment
-          in: query
-          schema:
-            type: string
       responses:
         "200":
           description: List of images.
@@ -818,11 +784,6 @@ paths:
     get:
       tags: [Image Polls]
       summary: List image polls
-      parameters:
-        - name: environment
-          in: query
-          schema:
-            type: string
       responses:
         "200":
           description: List of polls.

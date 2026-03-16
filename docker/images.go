@@ -72,10 +72,7 @@ func (m *Manager) registryAuth(imageName string) string {
 }
 
 // PullImage pulls the latest version of an image and records it within an environment.
-func (m *Manager) PullImage(ctx context.Context, imageName, environment string) (string, error) {
-	if environment == "" {
-		environment = "global"
-	}
+func (m *Manager) PullImage(ctx context.Context, imageName string) (string, error) {
 	reader, err := m.cli.ImagePull(ctx, imageName, image.PullOptions{
 		RegistryAuth: m.registryAuth(imageName),
 	})
@@ -93,7 +90,7 @@ func (m *Manager) PullImage(ctx context.Context, imageName, environment string) 
 	}
 	digest := inspect.ID
 
-	if err := m.store.RecordImagePull(imageName, digest, environment, 7); err != nil {
+	if err := m.store.RecordImagePull(imageName, digest, 7); err != nil {
 		return "", fmt.Errorf("recording pull: %w", err)
 	}
 
@@ -101,11 +98,8 @@ func (m *Manager) PullImage(ctx context.Context, imageName, environment string) 
 }
 
 // RevertImage re-tags the previous version of an image as current within an environment.
-func (m *Manager) RevertImage(ctx context.Context, imageName, environment string) (string, error) {
-	if environment == "" {
-		environment = "global"
-	}
-	prevDigest, err := m.store.PreviousPullDigest(imageName, environment)
+func (m *Manager) RevertImage(ctx context.Context, imageName string) (string, error) {
+	prevDigest, err := m.store.PreviousPullDigest(imageName)
 	if err != nil {
 		return "", err
 	}
@@ -114,7 +108,7 @@ func (m *Manager) RevertImage(ctx context.Context, imageName, environment string
 		return "", fmt.Errorf("tagging image: %w", err)
 	}
 
-	if err := m.store.RecordImagePull(imageName, prevDigest, environment, 7); err != nil {
+	if err := m.store.RecordImagePull(imageName, prevDigest, 7); err != nil {
 		return "", fmt.Errorf("recording revert: %w", err)
 	}
 
@@ -142,13 +136,9 @@ func (m *Manager) ListImageTags(ctx context.Context, imageName string) ([]string
 // digest to the most recent pull on record. If the digest has changed, it records
 // the pull, logs the update, and returns the new digest. If unchanged, it returns
 // empty string with changed=false.
-func (m *Manager) CheckImageForUpdate(ctx context.Context, imageName, environment string) (string, bool, error) {
-	if environment == "" {
-		environment = "global"
-	}
-
+func (m *Manager) CheckImageForUpdate(ctx context.Context, imageName string) (string, bool, error) {
 	// Get current digest before pulling
-	currentPulls, err := m.store.ImagePullHistory(imageName, 1, environment)
+	currentPulls, err := m.store.ImagePullHistory(imageName, 1)
 	if err != nil {
 		return "", false, fmt.Errorf("checking pull history: %w", err)
 	}
@@ -180,13 +170,12 @@ func (m *Manager) CheckImageForUpdate(ctx context.Context, imageName, environmen
 	}
 
 	// New version found
-	if err := m.store.RecordImagePull(imageName, newDigest, environment, 7); err != nil {
+	if err := m.store.RecordImagePull(imageName, newDigest, 7); err != nil {
 		return "", false, fmt.Errorf("recording pull: %w", err)
 	}
 
 	slog.Info("image update detected",
 		"image", imageName,
-		"environment", environment,
 		"old_digest", currentDigest,
 		"new_digest", newDigest,
 	)
@@ -229,16 +218,15 @@ func (m *Manager) runDuePolls(ctx context.Context) {
 		default:
 		}
 
-		newDigest, changed, err := m.CheckImageForUpdate(ctx, p.Image, p.Environment)
+		newDigest, changed, err := m.CheckImageForUpdate(ctx, p.Image)
 		if err != nil {
 			slog.Error("image poll check failed",
 				"image", p.Image,
-				"environment", p.Environment,
 				"error", err,
 			)
 		} else if changed {
 			// Record an action for the auto-update
-			if _, err := m.store.InsertAction("images.poll_update", p.Image+" -> "+newDigest, "system", p.Environment); err != nil {
+			if _, err := m.store.InsertAction("images.poll_update", p.Image+" -> "+newDigest, "system", "global"); err != nil {
 				slog.Error("failed to record poll update action", "error", err)
 			}
 		}

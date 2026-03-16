@@ -203,20 +203,19 @@ func (cl *Client) RemoveAllContainers(environment string) ([]byte, error) {
 // --- Images ---
 
 type ImageRequest struct {
-	Image       string `json:"image"`
-	Environment string `json:"environment,omitempty"`
+	Image string `json:"image"`
 }
 
-func (cl *Client) ListImages(environment string) ([]byte, error) {
-	return cl.do("GET", query("/images", "environment", environment), nil)
+func (cl *Client) ListImages() ([]byte, error) {
+	return cl.do("GET", "/images", nil)
 }
 
-func (cl *Client) PullImage(image, environment string) ([]byte, error) {
-	return cl.do("POST", "/images/pull", ImageRequest{Image: image, Environment: environment})
+func (cl *Client) PullImage(image string) ([]byte, error) {
+	return cl.do("POST", "/images/pull", ImageRequest{Image: image})
 }
 
-func (cl *Client) RevertImage(image, environment string) ([]byte, error) {
-	return cl.do("POST", "/images/revert", ImageRequest{Image: image, Environment: environment})
+func (cl *Client) RevertImage(image string) ([]byte, error) {
+	return cl.do("POST", "/images/revert", ImageRequest{Image: image})
 }
 
 func (cl *Client) ListImageTags(image string) ([]byte, error) {
@@ -227,24 +226,23 @@ func (cl *Client) ListImageTags(image string) ([]byte, error) {
 
 type ImagePollRequest struct {
 	Image       string `json:"image"`
-	Environment string `json:"environment,omitempty"`
 	IntervalSec int    `json:"interval_sec,omitempty"`
 }
 
-func (cl *Client) ListImagePolls(environment string) ([]byte, error) {
-	return cl.do("GET", query("/images/polls", "environment", environment), nil)
+func (cl *Client) ListImagePolls() ([]byte, error) {
+	return cl.do("GET", "/images/polls", nil)
 }
 
-func (cl *Client) CreateImagePoll(image, environment string, intervalSec int) ([]byte, error) {
-	return cl.do("POST", "/images/polls", ImagePollRequest{Image: image, Environment: environment, IntervalSec: intervalSec})
+func (cl *Client) CreateImagePoll(image string, intervalSec int) ([]byte, error) {
+	return cl.do("POST", "/images/polls", ImagePollRequest{Image: image, IntervalSec: intervalSec})
 }
 
-func (cl *Client) UpdateImagePoll(image, environment string, intervalSec int) ([]byte, error) {
-	return cl.do("PUT", "/images/polls", ImagePollRequest{Image: image, Environment: environment, IntervalSec: intervalSec})
+func (cl *Client) UpdateImagePoll(image string, intervalSec int) ([]byte, error) {
+	return cl.do("PUT", "/images/polls", ImagePollRequest{Image: image, IntervalSec: intervalSec})
 }
 
-func (cl *Client) DeleteImagePoll(image, environment string) ([]byte, error) {
-	return cl.do("DELETE", "/images/polls", ImageRequest{Image: image, Environment: environment})
+func (cl *Client) DeleteImagePoll(image string) ([]byte, error) {
+	return cl.do("DELETE", "/images/polls", ImageRequest{Image: image})
 }
 
 // --- Registries ---

@@ -15,21 +15,17 @@ func imagesCommand() *cli.Command {
 			{
 				Name:    "list",
 				Aliases: []string{"ls"},
-				Usage:   "List images available in an environment",
-				Flags: []cli.Flag{
-					&cli.StringFlag{Name: "environment", Aliases: []string{"e"}, Usage: "Filter by environment"},
-				},
+				Usage:   "List pulled images",
 				Action: func(c *cli.Context) error {
-					data, err := clientFromCtx(c).ListImages(c.String("environment"))
+					data, err := clientFromCtx(c).ListImages()
 					if err != nil {
 						return err
 					}
 					var resp struct {
 						Images []struct {
-							Image       string `json:"image"`
-							Digest      string `json:"digest"`
-							Environment string `json:"environment"`
-							PulledAt    string `json:"pulled_at"`
+							Image    string `json:"image"`
+							Digest   string `json:"digest"`
+							PulledAt string `json:"pulled_at"`
 						} `json:"images"`
 					}
 					if err := mustUnmarshal(data, &resp); err != nil {
@@ -37,9 +33,9 @@ func imagesCommand() *cli.Command {
 					}
 					rows := make([][]string, len(resp.Images))
 					for i, img := range resp.Images {
-						rows[i] = []string{img.Image, truncate(img.Digest, 20), img.Environment, fmtTime(img.PulledAt)}
+						rows[i] = []string{img.Image, truncate(img.Digest, 20), fmtTime(img.PulledAt)}
 					}
-					printTable([]string{"IMAGE", "DIGEST", "ENVIRONMENT", "PULLED"}, rows)
+					printTable([]string{"IMAGE", "DIGEST", "PULLED"}, rows)
 					return nil
 				},
 			},
@@ -47,15 +43,12 @@ func imagesCommand() *cli.Command {
 				Name:      "pull",
 				Usage:     "Pull an image",
 				ArgsUsage: "<image>",
-				Flags: []cli.Flag{
-					&cli.StringFlag{Name: "environment", Aliases: []string{"e"}, Usage: "Environment name"},
-				},
 				Action: func(c *cli.Context) error {
 					image := c.Args().First()
 					if image == "" {
 						return fmt.Errorf("image name required (e.g. alpine:latest)")
 					}
-					data, err := clientFromCtx(c).PullImage(image, c.String("environment"))
+					data, err := clientFromCtx(c).PullImage(image)
 					if err != nil {
 						return err
 					}
@@ -74,15 +67,12 @@ func imagesCommand() *cli.Command {
 				Name:      "revert",
 				Usage:     "Revert to previous image version",
 				ArgsUsage: "<image>",
-				Flags: []cli.Flag{
-					&cli.StringFlag{Name: "environment", Aliases: []string{"e"}, Usage: "Environment name"},
-				},
 				Action: func(c *cli.Context) error {
 					image := c.Args().First()
 					if image == "" {
 						return fmt.Errorf("image name required")
 					}
-					data, err := clientFromCtx(c).RevertImage(image, c.String("environment"))
+					data, err := clientFromCtx(c).RevertImage(image)
 					if err != nil {
 						return err
 					}
@@ -139,11 +129,8 @@ func pollsSubcommand() *cli.Command {
 				Name:    "list",
 				Aliases: []string{"ls"},
 				Usage:   "List poll configurations",
-				Flags: []cli.Flag{
-					&cli.StringFlag{Name: "environment", Aliases: []string{"e"}, Usage: "Filter by environment"},
-				},
 				Action: func(c *cli.Context) error {
-					data, err := clientFromCtx(c).ListImagePolls(c.String("environment"))
+					data, err := clientFromCtx(c).ListImagePolls()
 					if err != nil {
 						return err
 					}
@@ -151,7 +138,6 @@ func pollsSubcommand() *cli.Command {
 						Polls []struct {
 							ID            int64  `json:"id"`
 							Image         string `json:"image"`
-							Environment   string `json:"environment"`
 							IntervalSec   int    `json:"interval_sec"`
 							LastCheckedAt string `json:"last_checked_at"`
 							CreatedAt     string `json:"created_at"`
@@ -165,12 +151,11 @@ func pollsSubcommand() *cli.Command {
 						rows[i] = []string{
 							fmt.Sprintf("%d", p.ID),
 							p.Image,
-							p.Environment,
 							fmt.Sprintf("%ds", p.IntervalSec),
 							fmtTime(p.LastCheckedAt),
 						}
 					}
-					printTable([]string{"ID", "IMAGE", "ENVIRONMENT", "INTERVAL", "LAST CHECKED"}, rows)
+					printTable([]string{"ID", "IMAGE", "INTERVAL", "LAST CHECKED"}, rows)
 					return nil
 				},
 			},
@@ -179,7 +164,6 @@ func pollsSubcommand() *cli.Command {
 				Usage:     "Create a poll configuration",
 				ArgsUsage: "<image>",
 				Flags: []cli.Flag{
-					&cli.StringFlag{Name: "environment", Aliases: []string{"e"}, Usage: "Environment name"},
 					&cli.IntFlag{Name: "interval", Required: true, Usage: "Poll interval in seconds"},
 				},
 				Action: func(c *cli.Context) error {
@@ -187,7 +171,7 @@ func pollsSubcommand() *cli.Command {
 					if image == "" {
 						return fmt.Errorf("image name required")
 					}
-					_, err := clientFromCtx(c).CreateImagePoll(image, c.String("environment"), c.Int("interval"))
+					_, err := clientFromCtx(c).CreateImagePoll(image, c.Int("interval"))
 					if err != nil {
 						return err
 					}
@@ -200,7 +184,6 @@ func pollsSubcommand() *cli.Command {
 				Usage:     "Update a poll interval",
 				ArgsUsage: "<image>",
 				Flags: []cli.Flag{
-					&cli.StringFlag{Name: "environment", Aliases: []string{"e"}, Usage: "Environment name"},
 					&cli.IntFlag{Name: "interval", Required: true, Usage: "New poll interval in seconds"},
 				},
 				Action: func(c *cli.Context) error {
@@ -208,7 +191,7 @@ func pollsSubcommand() *cli.Command {
 					if image == "" {
 						return fmt.Errorf("image name required")
 					}
-					_, err := clientFromCtx(c).UpdateImagePoll(image, c.String("environment"), c.Int("interval"))
+					_, err := clientFromCtx(c).UpdateImagePoll(image, c.Int("interval"))
 					if err != nil {
 						return err
 					}
@@ -221,15 +204,12 @@ func pollsSubcommand() *cli.Command {
 				Aliases:   []string{"rm"},
 				Usage:     "Delete a poll configuration",
 				ArgsUsage: "<image>",
-				Flags: []cli.Flag{
-					&cli.StringFlag{Name: "environment", Aliases: []string{"e"}, Usage: "Environment name"},
-				},
 				Action: func(c *cli.Context) error {
 					image := c.Args().First()
 					if image == "" {
 						return fmt.Errorf("image name required")
 					}
-					_, err := clientFromCtx(c).DeleteImagePoll(image, c.String("environment"))
+					_, err := clientFromCtx(c).DeleteImagePoll(image)
 					if err != nil {
 						return err
 					}

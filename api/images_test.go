@@ -18,15 +18,13 @@ import (
 
 func TestListImages(t *testing.T) {
 	s := tempStore(t)
-	s.CreateEnvironment("staging")
 	e := echo.New()
 
-	s.RecordImagePull("alpine:latest", "sha256:aaa", "global", 7)
-	s.RecordImagePull("nginx:latest", "sha256:bbb", "staging", 7)
+	s.RecordImagePull("alpine:latest", "sha256:aaa", 7)
+	s.RecordImagePull("nginx:latest", "sha256:bbb", 7)
 
 	handler := listImages(s)
 
-	// List all
 	req := httptest.NewRequest(http.MethodGet, "/images", nil)
 	rec := httptest.NewRecorder()
 	c := e.NewContext(req, rec)
@@ -43,18 +41,6 @@ func TestListImages(t *testing.T) {
 	if len(result.Images) != 2 {
 		t.Errorf("expected 2 images, got %d", len(result.Images))
 	}
-
-	// Environment param is ignored — all images returned
-	req = httptest.NewRequest(http.MethodGet, "/images?environment=staging", nil)
-	rec = httptest.NewRecorder()
-	c = e.NewContext(req, rec)
-
-	handler(c)
-
-	json.Unmarshal(rec.Body.Bytes(), &result)
-	if len(result.Images) != 2 {
-		t.Errorf("expected 2 images (no env filtering), got %d", len(result.Images))
-	}
 }
 
 // ---------------------------------------------------------------------------
@@ -66,7 +52,7 @@ func TestCreateImagePoll(t *testing.T) {
 	e := echo.New()
 
 	// Pull the image first so it's allowed
-	s.RecordImagePull("alpine:latest", "sha256:aaa", "global", 7)
+	s.RecordImagePull("alpine:latest", "sha256:aaa", 7)
 
 	handler := createImagePoll(nil, s)
 
@@ -81,7 +67,7 @@ func TestCreateImagePoll(t *testing.T) {
 		t.Fatalf("expected 201, got %d: %s", rec.Code, rec.Body.String())
 	}
 
-	polls, _ := s.ListImagePolls("global")
+	polls, _ := s.ListImagePolls()
 	if len(polls) != 1 {
 		t.Fatalf("expected 1 poll, got %d", len(polls))
 	}
@@ -112,7 +98,7 @@ func TestCreateImagePollMissingInterval(t *testing.T) {
 	s := tempStore(t)
 	e := echo.New()
 
-	s.RecordImagePull("alpine:latest", "sha256:aaa", "global", 7)
+	s.RecordImagePull("alpine:latest", "sha256:aaa", 7)
 
 	handler := createImagePoll(nil, s)
 
@@ -130,15 +116,13 @@ func TestCreateImagePollMissingInterval(t *testing.T) {
 
 func TestListImagePolls(t *testing.T) {
 	s := tempStore(t)
-	s.CreateEnvironment("staging")
 	e := echo.New()
 
-	s.CreateImagePoll("alpine:latest", "global", 600)
-	s.CreateImagePoll("nginx:latest", "staging", 300)
+	s.CreateImagePoll("alpine:latest", 600)
+	s.CreateImagePoll("nginx:latest", 300)
 
 	handler := listImagePolls(s)
 
-	// List all
 	req := httptest.NewRequest(http.MethodGet, "/images/polls", nil)
 	rec := httptest.NewRecorder()
 	c := e.NewContext(req, rec)
@@ -155,25 +139,13 @@ func TestListImagePolls(t *testing.T) {
 	if len(result.Polls) != 2 {
 		t.Errorf("expected 2 polls, got %d", len(result.Polls))
 	}
-
-	// Filter by environment
-	req = httptest.NewRequest(http.MethodGet, "/images/polls?environment=staging", nil)
-	rec = httptest.NewRecorder()
-	c = e.NewContext(req, rec)
-
-	handler(c)
-
-	json.Unmarshal(rec.Body.Bytes(), &result)
-	if len(result.Polls) != 1 {
-		t.Errorf("expected 1 staging poll, got %d", len(result.Polls))
-	}
 }
 
 func TestUpdateImagePoll(t *testing.T) {
 	s := tempStore(t)
 	e := echo.New()
 
-	s.CreateImagePoll("alpine:latest", "global", 600)
+	s.CreateImagePoll("alpine:latest", 600)
 
 	handler := updateImagePoll(s)
 
@@ -188,7 +160,7 @@ func TestUpdateImagePoll(t *testing.T) {
 		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
 	}
 
-	polls, _ := s.ListImagePolls("global")
+	polls, _ := s.ListImagePolls()
 	if polls[0].IntervalSec != 120 {
 		t.Errorf("expected interval 120, got %d", polls[0].IntervalSec)
 	}
@@ -216,7 +188,7 @@ func TestDeleteImagePoll(t *testing.T) {
 	s := tempStore(t)
 	e := echo.New()
 
-	s.CreateImagePoll("alpine:latest", "global", 600)
+	s.CreateImagePoll("alpine:latest", 600)
 
 	handler := deleteImagePoll(s)
 
@@ -231,7 +203,7 @@ func TestDeleteImagePoll(t *testing.T) {
 		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
 	}
 
-	polls, _ := s.ListImagePolls("global")
+	polls, _ := s.ListImagePolls()
 	if len(polls) != 0 {
 		t.Errorf("expected 0 polls after delete, got %d", len(polls))
 	}

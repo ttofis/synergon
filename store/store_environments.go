@@ -41,9 +41,6 @@ func (s *Store) DeleteEnvironment(name string) error {
 	if strings.HasPrefix(name, "internal") {
 		return fmt.Errorf("cannot delete reserved environment %q", name)
 	}
-	// Clean up associated data
-	s.db.Exec(`DELETE FROM image_pulls WHERE environment = ?`, name)
-	s.db.Exec(`DELETE FROM image_polls WHERE environment = ?`, name)
 	_, err := s.db.Exec(`DELETE FROM environments WHERE name = ?`, name)
 	return err
 }
