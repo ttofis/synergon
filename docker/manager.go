@@ -21,9 +21,9 @@ type RunRequest struct {
 	Environment string   `json:"environment"` // default: "global"
 	TimeoutSec  int      `json:"timeout_sec"` // 0 = no timeout
 	MemoryMB    int64    `json:"memory_mb"`   // required
-	CPUs        int64    `json:"cpus"`         // required (cores)
-	Pool        string   `json:"pool"`         // "dedicated" (default) or "shared"
-	ActionID    int64    `json:"-"`            // set by the API layer, not from JSON
+	CPUs        int64    `json:"cpus"`        // required (cores)
+	Pool        string   `json:"pool"`        // "dedicated" (default) or "shared"
+	ActionID    int64    `json:"-"`           // set by the API layer, not from JSON
 }
 
 // RunResponse is returned after a container is started.

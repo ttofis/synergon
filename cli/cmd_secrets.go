@@ -132,4 +132,3 @@ func secretsCommand() *cli.Command {
 		},
 	}
 }
-

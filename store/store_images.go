@@ -22,6 +22,7 @@ type ImagePollConfig struct {
 	LastCheckedAt *time.Time `json:"last_checked_at,omitempty"`
 	CreatedAt     time.Time  `json:"created_at"`
 }
+
 // ---------------------------------------------------------------------------
 // Image listing
 // ---------------------------------------------------------------------------

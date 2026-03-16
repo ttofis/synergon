@@ -195,14 +195,14 @@ func (m *Manager) CheckImageForUpdate(ctx context.Context, imageName, environmen
 }
 
 // StartPollLoop runs a background goroutine that checks for image updates based
-// on configured poll intervals. It ticks every 30 seconds and processes any polls
+// on configured poll intervals. It ticks every 5 seconds and processes any polls
 // that are due.
 func (m *Manager) StartPollLoop(ctx context.Context) {
 	// Run an initial check immediately
 	m.runDuePolls(ctx)
 
 	go func() {
-		ticker := time.NewTicker(30 * time.Second)
+		ticker := time.NewTicker(5 * time.Second)
 		defer ticker.Stop()
 		for {
 			select {

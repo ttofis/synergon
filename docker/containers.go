@@ -148,7 +148,7 @@ func (m *Manager) Run(ctx context.Context, req RunRequest) (*RunResponse, error)
 	memBytes := req.MemoryMB * 1024 * 1024
 
 	labels := map[string]string{
-		"managed-by":           "ergon",
+		"managed-by":        "ergon",
 		"ergon.environment": req.Environment,
 		"ergon.timeout-sec": strconv.Itoa(req.TimeoutSec),
 		"ergon.memory-mb":   strconv.FormatInt(req.MemoryMB, 10),

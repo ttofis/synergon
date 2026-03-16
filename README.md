@@ -226,11 +226,11 @@ The physical core constraint is: `dedicated_allocated + ceil(shared_allocated / 
 
 By default, all resources go to dedicated and the shared pool is disabled. Set one pool's values to `0` to disable it entirely. Both CPU pools cannot be `0`.
 
-Example — overlapping pools on an 8-core, 16GB machine:
+Example — overlapping pools on an 8-core machine:
 ```
-ERGON_DEDICATED_CPUS=6  ERGON_SHARED_CPUS=24  ERGON_SHARED_CORES_PER_CORE=4
+ERGON_TOTAL_CPUS=8  ERGON_DEDICATED_CPUS=6  ERGON_SHARED_CPUS=4  ERGON_SHARED_CORES_PER_CORE=4
 ```
-Here 24 shared CPUs at 4-per-core need 6 physical cores. You can use all 6 dedicated (if no shared) or all 24 shared (using 6 physical cores, if no dedicated), or a mix that fits within 8 physical cores.
+Here 4 shared physical cores at 4-per-core = 16 logical shared CPUs. Pools overlap (6+4 > 8), but the physical constraint holds: `dedicated_allocated + ceil(shared_allocated / 4) <= 8`. You can use all 6 dedicated (if no shared), or all 16 shared CPUs using 4 physical cores (if no dedicated), or a mix.
 
 When launching a container, specify `"pool": "shared"` in the request body to use the shared pool. Default is `"dedicated"`.
 
@@ -319,7 +319,7 @@ ergon/
 ```
 
 - Containers are labelled `managed-by=ergon` so only ergon-created containers appear in listings
-- Containers use `AutoRemove: true` — Docker cleans them up after exit
+- Containers are removed by the watcher goroutine after capturing output
 - A background goroutine per container watches for completion, enforces timeouts, records logs, and releases resources
 - `restart: always` in compose ensures the ergon recovers from crashes
 - SQLite WAL mode ensures the database survives unclean shutdowns
