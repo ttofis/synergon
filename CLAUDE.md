@@ -13,3 +13,5 @@
 - CLI output must be human-readable plain text — tables for lists, key-value pairs for single resources, short confirmation messages for mutations. Never dump raw JSON. Use the helpers in `cli/format.go` (`printTable`, `printKV`, `printOK`).
 - When adding or changing API endpoints, CLI commands, config variables, or architecture (new packages), update `README.md` to match. Keep the API examples, configuration table, CLI usage, and architecture tree in sync with the code.
 - When API endpoints are added, removed, or changed (new paths, changed request/response bodies, new query params, different status codes), update `openapi.yaml` to match. Keep schemas, paths, and response codes in sync with the handler code.
+- Commit messages must be a single summary line only — no description body, no `Co-Authored-By` lines.
+- When bumping the version, update it in both `main.go` (server) and `cli/main.go` (CLI) — they must always match. Also add the changes since the last version bump to `CHANGELOG.md`.
