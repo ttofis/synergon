@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"crypto/rand"
 	"net/http"
 	"net/http/httptest"
@@ -54,7 +55,7 @@ func tempSecrets(t *testing.T, s *store.Store) *secrets.Engine {
 
 func TestTokenAuthRejectsNoHeader(t *testing.T) {
 	e := echo.New()
-	mw := tokenAuth("secret", newAuthTracker(5, time.Minute, 5*time.Minute))
+	mw := tokenAuth("secret", newAuthTracker(context.Background(), 5, time.Minute, 5*time.Minute))
 	handler := mw(func(c echo.Context) error {
 		return c.String(http.StatusOK, "ok")
 	})
@@ -71,7 +72,7 @@ func TestTokenAuthRejectsNoHeader(t *testing.T) {
 
 func TestTokenAuthRejectsBadToken(t *testing.T) {
 	e := echo.New()
-	mw := tokenAuth("secret", newAuthTracker(5, time.Minute, 5*time.Minute))
+	mw := tokenAuth("secret", newAuthTracker(context.Background(), 5, time.Minute, 5*time.Minute))
 	handler := mw(func(c echo.Context) error {
 		return c.String(http.StatusOK, "ok")
 	})
@@ -89,7 +90,7 @@ func TestTokenAuthRejectsBadToken(t *testing.T) {
 
 func TestTokenAuthAcceptsValid(t *testing.T) {
 	e := echo.New()
-	mw := tokenAuth("secret", newAuthTracker(5, time.Minute, 5*time.Minute))
+	mw := tokenAuth("secret", newAuthTracker(context.Background(), 5, time.Minute, 5*time.Minute))
 	handler := mw(func(c echo.Context) error {
 		return c.String(http.StatusOK, "ok")
 	})
@@ -110,7 +111,7 @@ func TestTokenAuthAcceptsValid(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestAuthTrackerBlocksAfterThreshold(t *testing.T) {
-	tracker := newAuthTracker(3, time.Minute, 5*time.Minute)
+	tracker := newAuthTracker(context.Background(), 3, time.Minute, 5*time.Minute)
 
 	for i := range 3 {
 		blocked := tracker.recordFailure("1.2.3.4")
@@ -128,7 +129,7 @@ func TestAuthTrackerBlocksAfterThreshold(t *testing.T) {
 }
 
 func TestAuthTrackerBlockExpires(t *testing.T) {
-	tracker := newAuthTracker(2, time.Minute, 1*time.Millisecond)
+	tracker := newAuthTracker(context.Background(), 2, time.Minute, 1*time.Millisecond)
 
 	tracker.recordFailure("1.2.3.4")
 	tracker.recordFailure("1.2.3.4")
@@ -145,7 +146,7 @@ func TestAuthTrackerBlockExpires(t *testing.T) {
 }
 
 func TestAuthBlockMiddlewareReturns429(t *testing.T) {
-	tracker := newAuthTracker(1, time.Minute, 5*time.Minute)
+	tracker := newAuthTracker(context.Background(), 1, time.Minute, 5*time.Minute)
 	tracker.recordFailure("192.0.2.1")
 
 	e := echo.New()
@@ -166,7 +167,7 @@ func TestAuthBlockMiddlewareReturns429(t *testing.T) {
 }
 
 func TestTokenAuthRecordsFailure(t *testing.T) {
-	tracker := newAuthTracker(2, time.Minute, 5*time.Minute)
+	tracker := newAuthTracker(context.Background(), 2, time.Minute, 5*time.Minute)
 	e := echo.New()
 	mw := tokenAuth("secret", tracker)
 	handler := mw(func(c echo.Context) error {

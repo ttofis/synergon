@@ -258,7 +258,7 @@ func (m *Manager) envVarsForContainer(environment string) ([]string, error) {
 }
 
 func (m *Manager) watchContainer(id string, req RunRequest, logID int64) {
-	ctx := context.Background()
+	ctx := m.ctx
 
 	if req.TimeoutSec > 0 {
 		var cancel context.CancelFunc
@@ -305,10 +305,10 @@ func (m *Manager) watchContainer(id string, req RunRequest, logID int64) {
 
 	// Remove the container now that we've captured its output
 	removeCtx, removeCancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer removeCancel()
 	if err := m.cli.ContainerRemove(removeCtx, id, container.RemoveOptions{}); err != nil {
 		slog.Warn("failed to remove container", "container", id[:12], "error", err)
 	}
-	removeCancel()
 
 	m.releaseResources(req)
 }

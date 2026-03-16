@@ -90,7 +90,9 @@ func main() {
 	defer cronCancel()
 	mgr.StartCronLoop(cronCtx)
 
-	e := api.New(cfg, mgr, s, sec)
+	apiCtx, apiCancel := context.WithCancel(context.Background())
+	defer apiCancel()
+	e := api.New(apiCtx, cfg, mgr, s, sec)
 
 	// Start server in goroutine
 	go func() {

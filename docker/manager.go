@@ -51,6 +51,8 @@ type Manager struct {
 	cfg     *config.Config
 	store   *store.Store
 	secrets *secrets.Engine
+	ctx     context.Context    // cancelled on Close; used as parent for container watchers
+	cancel  context.CancelFunc // cancels ctx
 
 	mu             sync.Mutex
 	dedicatedCPUs  int64 // allocated dedicated cores
@@ -69,17 +71,21 @@ func NewManager(cfg *config.Config, s *store.Store, sec *secrets.Engine) (*Manag
 		return nil, fmt.Errorf("docker client: %w", err)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if _, err := cli.Ping(ctx); err != nil {
+	pingCtx, pingCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer pingCancel()
+	if _, err := cli.Ping(pingCtx); err != nil {
 		return nil, fmt.Errorf("docker ping: %w", err)
 	}
+
+	ctx, cancel := context.WithCancel(context.Background())
 
 	return &Manager{
 		cli:          cli,
 		cfg:          cfg,
 		store:        s,
 		secrets:      sec,
+		ctx:          ctx,
+		cancel:       cancel,
 		pendingNames: make(map[string]struct{}),
 	}, nil
 }
@@ -147,5 +153,6 @@ func (m *Manager) releasePendingName(name string) {
 }
 
 func (m *Manager) Close() error {
+	m.cancel()
 	return m.cli.Close()
 }

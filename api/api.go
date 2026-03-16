@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"crypto/subtle"
 	"log/slog"
 	"net/http"
@@ -30,7 +31,7 @@ func internalError(c echo.Context, msg string, err error) error {
 	return c.JSON(http.StatusInternalServerError, map[string]string{"error": msg})
 }
 
-func New(cfg *config.Config, mgr *docker.Manager, s *store.Store, sec *secrets.Engine) *echo.Echo {
+func New(ctx context.Context, cfg *config.Config, mgr *docker.Manager, s *store.Store, sec *secrets.Engine) *echo.Echo {
 	e := echo.New()
 	e.HideBanner = true
 
@@ -42,7 +43,7 @@ func New(cfg *config.Config, mgr *docker.Manager, s *store.Store, sec *secrets.E
 	)))
 
 	// Auth failure tracker: block IP after 5 failures within 1 minute for 5 minutes.
-	tracker := newAuthTracker(5, 1*time.Minute, 5*time.Minute)
+	tracker := newAuthTracker(ctx, 5, 1*time.Minute, 5*time.Minute)
 	e.Use(authBlockMiddleware(tracker))
 
 	// Auth: bearer token

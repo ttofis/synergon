@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"sync"
@@ -20,13 +21,50 @@ type authTracker struct {
 	blockDur  time.Duration
 }
 
-func newAuthTracker(threshold int, window, blockDur time.Duration) *authTracker {
-	return &authTracker{
+func newAuthTracker(ctx context.Context, threshold int, window, blockDur time.Duration) *authTracker {
+	t := &authTracker{
 		failures:  make(map[string][]time.Time),
 		blocked:   make(map[string]time.Time),
 		threshold: threshold,
 		window:    window,
 		blockDur:  blockDur,
+	}
+	go t.cleanupLoop(ctx)
+	return t
+}
+
+// cleanupLoop evicts expired entries from both maps every 5 minutes.
+func (t *authTracker) cleanupLoop(ctx context.Context) {
+	ticker := time.NewTicker(5 * time.Minute)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			t.mu.Lock()
+			now := time.Now()
+			for ip, until := range t.blocked {
+				if now.After(until) {
+					delete(t.blocked, ip)
+				}
+			}
+			cutoff := now.Add(-t.window)
+			for ip, times := range t.failures {
+				recent := times[:0]
+				for _, ts := range times {
+					if ts.After(cutoff) {
+						recent = append(recent, ts)
+					}
+				}
+				if len(recent) == 0 {
+					delete(t.failures, ip)
+				} else {
+					t.failures[ip] = recent
+				}
+			}
+			t.mu.Unlock()
+		}
 	}
 }
 

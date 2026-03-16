@@ -579,8 +579,8 @@ func TestClient_CreateCron(t *testing.T) {
 		Name:     "my-cron",
 		Interval: "5m",
 		Image:    "alpine",
-		MemoryMB:    256,
-		CPUs:        1,
+		MemoryMB: 256,
+		CPUs:     1,
 	})
 	if err != nil {
 		t.Fatalf("CreateCron: %v", err)
