@@ -24,7 +24,7 @@ const banner = `
  |_____|_| \_\\____|\___/|_| \_|  %s
 `
 
-var version = "v1.2.0"
+var version = "v1.3.0"
 
 func main() {
 	fmt.Printf(banner, version)
@@ -79,6 +79,11 @@ func main() {
 	pollCtx, pollCancel := context.WithCancel(context.Background())
 	defer pollCancel()
 	mgr.StartPollLoop(pollCtx)
+
+	// Start queue processor — checks for runnable queued items every 3s
+	queueCtx, queueCancel := context.WithCancel(context.Background())
+	defer queueCancel()
+	mgr.StartQueueLoop(queueCtx)
 
 	e := api.New(cfg, mgr, s, sec)
 

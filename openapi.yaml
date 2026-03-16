@@ -61,6 +61,10 @@ components:
           type: string
           enum: [dedicated, shared]
           default: dedicated
+        queue:
+          type: boolean
+          default: false
+          description: "If true, queue the container to run when resources are available instead of failing immediately."
 
     RunResponse:
       type: object
@@ -68,6 +72,65 @@ components:
         container_id:
           type: string
         log_id:
+          type: integer
+          format: int64
+
+    QueueResponse:
+      type: object
+      properties:
+        queue_id:
+          type: integer
+          format: int64
+        status:
+          type: string
+          example: queued
+
+    QueueItem:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        image:
+          type: string
+        command:
+          type: string
+        name:
+          type: string
+        environment:
+          type: string
+        timeout_sec:
+          type: integer
+        memory_mb:
+          type: integer
+          format: int64
+        cpus:
+          type: integer
+          format: int64
+        pool:
+          type: string
+          enum: [dedicated, shared]
+        created_at:
+          type: string
+          format: date-time
+
+    ClearQueueResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: cleared
+        count:
+          type: integer
+          format: int64
+
+    DeleteQueueItemResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: deleted
+        queue_id:
           type: integer
           format: int64
 
@@ -534,6 +597,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "202":
+          description: Container queued (when queue=true).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QueueResponse"
         "409":
           description: Conflict (resource limits, image not found, name collision).
           content:
@@ -1071,6 +1140,74 @@ paths:
                 $ref: "#/components/schemas/Error"
         "404":
           description: Environment not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  # ---------------------------------------------------------------------------
+  # Queue
+  # ---------------------------------------------------------------------------
+  /queue:
+    get:
+      tags: [Queue]
+      summary: List queued containers
+      parameters:
+        - name: environment
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: List of queued items (FIFO order).
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/QueueItem"
+    delete:
+      tags: [Queue]
+      summary: Clear all queued items
+      parameters:
+        - name: environment
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Queue cleared.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClearQueueResponse"
+
+  /queue/{id}:
+    delete:
+      tags: [Queue]
+      summary: Delete a queued item by ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: Queue item deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteQueueItemResponse"
+        "400":
+          description: Invalid queue ID.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Queue item not found.
           content:
             application/json:
               schema:

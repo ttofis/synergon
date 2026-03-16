@@ -12,8 +12,12 @@ import (
 
 // POST /containers/run
 func runContainer(mgr *docker.Manager, s *store.Store) echo.HandlerFunc {
+	type runOrQueueRequest struct {
+		docker.RunRequest
+		Queue bool `json:"queue"`
+	}
 	return func(c echo.Context) error {
-		var req docker.RunRequest
+		var req runOrQueueRequest
 		if err := c.Bind(&req); err != nil {
 			return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid request body"})
 		}
@@ -21,12 +25,43 @@ func runContainer(mgr *docker.Manager, s *store.Store) echo.HandlerFunc {
 			req.Environment = "global"
 		}
 
-		req.ActionID = recordAction(s, c, "containers.run", req.Image, req.Environment)
-
-		resp, err := mgr.Run(c.Request().Context(), req)
+		resp, err := mgr.Run(c.Request().Context(), req.RunRequest)
 		if err != nil {
+			// With --queue, fall back to queuing on resource errors
+			// instead of returning an error to the client.
+			if req.Queue {
+				enqReq := docker.EnqueueRequest{
+					Image:       req.Image,
+					Command:     req.Command,
+					Name:        req.Name,
+					Environment: req.Environment,
+					TimeoutSec:  req.TimeoutSec,
+					MemoryMB:    req.MemoryMB,
+					CPUs:        req.CPUs,
+					Pool:        req.Pool,
+				}
+				qResp, qErr := mgr.Enqueue(enqReq)
+				if qErr != nil {
+					return c.JSON(http.StatusConflict, map[string]string{"error": qErr.Error()})
+				}
+				slog.Info("container queued",
+					"queue_id", qResp.QueueID,
+					"image", req.Image,
+					"environment", req.Environment,
+					"pool", req.Pool,
+					"cpus", req.CPUs,
+					"memory_mb", req.MemoryMB,
+					"reason", err.Error(),
+				)
+				return c.JSON(http.StatusAccepted, qResp)
+			}
 			return c.JSON(http.StatusConflict, map[string]string{"error": err.Error()})
 		}
+
+		// Record action only after the container actually started.
+		actionID := recordAction(s, c, "containers.run", req.Image, req.Environment)
+		_ = s.UpdateLogActionID(resp.LogID, actionID)
+
 		slog.Info("container created",
 			"container_id", resp.ContainerID,
 			"image", req.Image,

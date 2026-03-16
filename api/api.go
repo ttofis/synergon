@@ -84,6 +84,11 @@ func New(cfg *config.Config, mgr *docker.Manager, s *store.Store, sec *secrets.E
 	api.DELETE("/environments/:name/secrets", deleteEnvVar(sec, s))
 	api.GET("/environments/:name/secrets", listEnvVars(sec, s))
 
+	// Queue
+	api.GET("/queue", listQueue(s))
+	api.DELETE("/queue/:id", deleteQueueItem(s))
+	api.DELETE("/queue", clearQueue(s))
+
 	// Status
 	api.GET("/status", status(mgr))
 

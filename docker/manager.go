@@ -115,6 +115,55 @@ func (m *Manager) physicalCoresUsed() int64 {
 	return m.dedicatedCPUs + physicalShared
 }
 
+// canFit returns true if the current resource state could accommodate req
+// without actually allocating anything. Used by the queue processor to avoid
+// creating action records or log spam when resources are clearly insufficient.
+func (m *Manager) canFit(req RunRequest) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	// Memory
+	if m.cfg.MaxMemPerContainerMB > 0 && req.MemoryMB > m.cfg.MaxMemPerContainerMB {
+		return false
+	}
+	if m.allocatedMemMB+req.MemoryMB > m.cfg.TotalMemMB {
+		return false
+	}
+
+	// Container count
+	if m.cfg.MaxContainers > 0 && m.runningCount >= m.cfg.MaxContainers {
+		return false
+	}
+
+	// CPU pool + physical core constraint
+	switch req.Pool {
+	case "dedicated":
+		if m.dedicatedCPUs+req.CPUs > m.cfg.DedicatedCPUs {
+			return false
+		}
+		// Simulate allocation to check physical cores
+		m.dedicatedCPUs += req.CPUs
+		needed := m.physicalCoresUsed()
+		m.dedicatedCPUs -= req.CPUs
+		if needed > m.cfg.TotalCPUs {
+			return false
+		}
+	case "shared":
+		sharedCap := m.cfg.SharedCPUs * m.cfg.SharedCoresPerCore
+		if m.sharedCPUs+req.CPUs > sharedCap {
+			return false
+		}
+		m.sharedCPUs += req.CPUs
+		needed := m.physicalCoresUsed()
+		m.sharedCPUs -= req.CPUs
+		if needed > m.cfg.TotalCPUs {
+			return false
+		}
+	}
+
+	return true
+}
+
 func (m *Manager) releaseResources(req RunRequest) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

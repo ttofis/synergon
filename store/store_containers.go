@@ -44,6 +44,12 @@ func (s *Store) InsertLog(actionID int64, containerID, name, image, command, env
 	return res.LastInsertId()
 }
 
+// UpdateLogActionID sets the action_id on a container log entry.
+func (s *Store) UpdateLogActionID(logID, actionID int64) error {
+	_, err := s.db.Exec(`UPDATE container_logs SET action_id = ? WHERE id = ?`, actionID, logID)
+	return err
+}
+
 func (s *Store) FinishLog(id int64, exitCode int, finishedAt time.Time, durationSec float64) error {
 	_, err := s.db.Exec(
 		`UPDATE container_logs SET finished_at = ?, exit_code = ?, duration_sec = ? WHERE id = ?`,

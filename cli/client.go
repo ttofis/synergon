@@ -97,6 +97,52 @@ func (cl *Client) do(method, path string, body any) ([]byte, error) {
 	return data, nil
 }
 
+// doWithStatus is like do but also returns the HTTP status code.
+func (cl *Client) doWithStatus(method, path string, body any) ([]byte, int, error) {
+	var bodyReader io.Reader
+	if body != nil {
+		data, err := json.Marshal(body)
+		if err != nil {
+			return nil, 0, err
+		}
+		bodyReader = bytes.NewReader(data)
+	}
+
+	u := cl.Host + path
+	req, err := http.NewRequest(method, u, bodyReader)
+	if err != nil {
+		return nil, 0, err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if cl.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+cl.Token)
+	}
+
+	resp, err := cl.HTTP.Do(req)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer resp.Body.Close()
+
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	if resp.StatusCode >= 400 {
+		var errBody struct {
+			Error string `json:"error"`
+		}
+		if json.Unmarshal(data, &errBody) == nil && errBody.Error != "" {
+			return nil, resp.StatusCode, fmt.Errorf("%s", errBody.Error)
+		}
+		return nil, resp.StatusCode, fmt.Errorf("HTTP %d: %s", resp.StatusCode, string(data))
+	}
+	return data, resp.StatusCode, nil
+}
+
 // query builds a path with optional query parameters, skipping empty values.
 func query(path string, params ...string) string {
 	q := url.Values{}
@@ -134,14 +180,15 @@ type RunContainerRequest struct {
 	MemoryMB    int64    `json:"memory_mb"`
 	CPUs        int64    `json:"cpus"`
 	Pool        string   `json:"pool,omitempty"`
+	Queue       bool     `json:"queue,omitempty"`
 }
 
 func (cl *Client) ListContainers(environment string) ([]byte, error) {
 	return cl.do("GET", query("/containers", "environment", environment), nil)
 }
 
-func (cl *Client) RunContainer(req RunContainerRequest) ([]byte, error) {
-	return cl.do("POST", "/containers/run", req)
+func (cl *Client) RunContainer(req RunContainerRequest) ([]byte, int, error) {
+	return cl.doWithStatus("POST", "/containers/run", req)
 }
 
 func (cl *Client) RemoveContainer(id string) ([]byte, error) {
@@ -247,6 +294,20 @@ func (cl *Client) SetSecret(environment, key, value string) ([]byte, error) {
 
 func (cl *Client) RemoveSecret(environment, key string) ([]byte, error) {
 	return cl.do("DELETE", "/environments/"+url.PathEscape(environment)+"/secrets", map[string]string{"key": key})
+}
+
+// --- Queue ---
+
+func (cl *Client) ListQueue(environment string) ([]byte, error) {
+	return cl.do("GET", query("/queue", "environment", environment), nil)
+}
+
+func (cl *Client) DeleteQueueItem(id string) ([]byte, error) {
+	return cl.do("DELETE", "/queue/"+url.PathEscape(id), nil)
+}
+
+func (cl *Client) ClearQueue(environment string) ([]byte, error) {
+	return cl.do("DELETE", query("/queue", "environment", environment), nil)
 }
 
 // --- Logs & Actions ---

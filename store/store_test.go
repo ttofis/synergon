@@ -851,6 +851,151 @@ func TestRecentLogsIncludesOutput(t *testing.T) {
 // Pruning
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// Queue
+// ---------------------------------------------------------------------------
+
+func TestEnqueueAndListQueue(t *testing.T) {
+	s := tempStore(t)
+
+	id, err := s.EnqueueContainer("alpine:latest", "[echo hello]", "worker-1", "global", 60, 256, 2, "dedicated")
+	if err != nil {
+		t.Fatalf("EnqueueContainer: %v", err)
+	}
+	if id <= 0 {
+		t.Fatalf("expected positive ID, got %d", id)
+	}
+
+	id2, err := s.EnqueueContainer("nginx:latest", "", "", "global", 0, 512, 1, "shared")
+	if err != nil {
+		t.Fatalf("EnqueueContainer: %v", err)
+	}
+
+	items, err := s.ListQueue("")
+	if err != nil {
+		t.Fatalf("ListQueue: %v", err)
+	}
+	if len(items) != 2 {
+		t.Fatalf("expected 2 items, got %d", len(items))
+	}
+	// FIFO order: first inserted should be first
+	if items[0].ID != id {
+		t.Errorf("expected first item ID %d, got %d", id, items[0].ID)
+	}
+	if items[1].ID != id2 {
+		t.Errorf("expected second item ID %d, got %d", id2, items[1].ID)
+	}
+	if items[0].Image != "alpine:latest" {
+		t.Errorf("expected alpine:latest, got %s", items[0].Image)
+	}
+	if items[0].Name != "worker-1" {
+		t.Errorf("expected name worker-1, got %s", items[0].Name)
+	}
+	if items[0].CPUs != 2 {
+		t.Errorf("expected 2 cpus, got %d", items[0].CPUs)
+	}
+	if items[1].Pool != "shared" {
+		t.Errorf("expected shared pool, got %s", items[1].Pool)
+	}
+}
+
+func TestListQueueEnvironmentFilter(t *testing.T) {
+	s := tempStore(t)
+	s.CreateEnvironment("staging")
+
+	s.EnqueueContainer("alpine:latest", "", "", "global", 0, 256, 1, "dedicated")
+	s.EnqueueContainer("nginx:latest", "", "", "staging", 0, 256, 1, "dedicated")
+	s.EnqueueContainer("redis:latest", "", "", "staging", 0, 256, 1, "dedicated")
+
+	all, _ := s.ListQueue("")
+	if len(all) != 3 {
+		t.Errorf("expected 3 items, got %d", len(all))
+	}
+
+	staging, _ := s.ListQueue("staging")
+	if len(staging) != 2 {
+		t.Errorf("expected 2 staging items, got %d", len(staging))
+	}
+}
+
+func TestDeleteQueueItem(t *testing.T) {
+	s := tempStore(t)
+
+	id, _ := s.EnqueueContainer("alpine:latest", "", "", "global", 0, 256, 1, "dedicated")
+
+	deleted, err := s.DeleteQueueItem(id)
+	if err != nil {
+		t.Fatalf("DeleteQueueItem: %v", err)
+	}
+	if !deleted {
+		t.Error("expected item to be deleted")
+	}
+
+	// Should not find it again
+	deleted, err = s.DeleteQueueItem(id)
+	if err != nil {
+		t.Fatalf("DeleteQueueItem again: %v", err)
+	}
+	if deleted {
+		t.Error("expected no item to delete on second call")
+	}
+
+	items, _ := s.ListQueue("")
+	if len(items) != 0 {
+		t.Errorf("expected 0 items, got %d", len(items))
+	}
+}
+
+func TestClearQueue(t *testing.T) {
+	s := tempStore(t)
+	s.CreateEnvironment("staging")
+
+	s.EnqueueContainer("alpine:latest", "", "", "global", 0, 256, 1, "dedicated")
+	s.EnqueueContainer("nginx:latest", "", "", "staging", 0, 256, 1, "dedicated")
+	s.EnqueueContainer("redis:latest", "", "", "staging", 0, 256, 1, "dedicated")
+
+	// Clear only staging
+	count, err := s.ClearQueue("staging")
+	if err != nil {
+		t.Fatalf("ClearQueue: %v", err)
+	}
+	if count != 2 {
+		t.Errorf("expected 2 cleared, got %d", count)
+	}
+
+	remaining, _ := s.ListQueue("")
+	if len(remaining) != 1 {
+		t.Errorf("expected 1 remaining, got %d", len(remaining))
+	}
+
+	// Clear all
+	count, _ = s.ClearQueue("")
+	if count != 1 {
+		t.Errorf("expected 1 cleared, got %d", count)
+	}
+}
+
+func TestEnqueueDefaults(t *testing.T) {
+	s := tempStore(t)
+
+	id, err := s.EnqueueContainer("alpine:latest", "", "", "", 0, 256, 1, "")
+	if err != nil {
+		t.Fatalf("EnqueueContainer: %v", err)
+	}
+
+	items, _ := s.ListQueue("")
+	if len(items) != 1 {
+		t.Fatalf("expected 1, got %d", len(items))
+	}
+	_ = id
+	if items[0].Environment != "global" {
+		t.Errorf("expected global environment, got %s", items[0].Environment)
+	}
+	if items[0].Pool != "dedicated" {
+		t.Errorf("expected dedicated pool, got %s", items[0].Pool)
+	}
+}
+
 func TestPruneOlderThan(t *testing.T) {
 	s := tempStore(t)
 	a := mustAction(t, s, "containers.run")

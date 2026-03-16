@@ -78,13 +78,16 @@ func TestClient_RunContainer(t *testing.T) {
 		w.Write([]byte(`{"container_id":"abc123","log_id":1}`))
 	})
 
-	data, err := cl.RunContainer(RunContainerRequest{
+	data, status, err := cl.RunContainer(RunContainerRequest{
 		Image:    "alpine",
 		MemoryMB: 512,
 		CPUs:     1,
 	})
 	if err != nil {
 		t.Fatalf("RunContainer: %v", err)
+	}
+	if status != 201 {
+		t.Errorf("got status=%d, want 201", status)
 	}
 	var result map[string]any
 	json.Unmarshal(data, &result)
@@ -108,7 +111,7 @@ func TestClient_RunContainerWithName(t *testing.T) {
 		w.Write([]byte(`{"container_id":"abc123","log_id":1}`))
 	})
 
-	data, err := cl.RunContainer(RunContainerRequest{
+	data, _, err := cl.RunContainer(RunContainerRequest{
 		Image:    "alpine",
 		Name:     "my-worker",
 		MemoryMB: 512,
@@ -139,7 +142,7 @@ func TestClient_RunContainerWithPool(t *testing.T) {
 		w.Write([]byte(`{"container_id":"abc123","log_id":1}`))
 	})
 
-	data, err := cl.RunContainer(RunContainerRequest{
+	data, _, err := cl.RunContainer(RunContainerRequest{
 		Image:    "alpine",
 		MemoryMB: 512,
 		CPUs:     1,
@@ -375,6 +378,79 @@ func TestClient_ActionsWithBefore(t *testing.T) {
 	_, err := cl.Actions(50, "", 99)
 	if err != nil {
 		t.Fatalf("Actions with before: %v", err)
+	}
+}
+
+func TestClient_RunContainerWithQueue(t *testing.T) {
+	cl := testServer(t, func(w http.ResponseWriter, r *http.Request) {
+		assertRequest(t, r, "POST", "/containers/run")
+		var body RunContainerRequest
+		json.NewDecoder(r.Body).Decode(&body)
+		if !body.Queue {
+			t.Errorf("expected queue=true")
+		}
+		if body.Image != "alpine" {
+			t.Errorf("got image=%q, want alpine", body.Image)
+		}
+		w.WriteHeader(202)
+		w.Write([]byte(`{"queue_id":1,"status":"queued"}`))
+	})
+
+	data, status, err := cl.RunContainer(RunContainerRequest{
+		Image:    "alpine",
+		MemoryMB: 512,
+		CPUs:     1,
+		Queue:    true,
+	})
+	if err != nil {
+		t.Fatalf("RunContainer with queue: %v", err)
+	}
+	if status != 202 {
+		t.Errorf("got status=%d, want 202", status)
+	}
+	var result map[string]any
+	json.Unmarshal(data, &result)
+	if result["status"] != "queued" {
+		t.Errorf("got status=%v, want queued", result["status"])
+	}
+}
+
+func TestClient_ListQueue(t *testing.T) {
+	cl := testServer(t, func(w http.ResponseWriter, r *http.Request) {
+		assertRequest(t, r, "GET", "/queue")
+		if r.URL.Query().Get("environment") != "staging" {
+			t.Errorf("expected environment=staging, got %q", r.URL.Query().Get("environment"))
+		}
+		w.Write([]byte(`[]`))
+	})
+
+	_, err := cl.ListQueue("staging")
+	if err != nil {
+		t.Fatalf("ListQueue: %v", err)
+	}
+}
+
+func TestClient_DeleteQueueItem(t *testing.T) {
+	cl := testServer(t, func(w http.ResponseWriter, r *http.Request) {
+		assertRequest(t, r, "DELETE", "/queue/42")
+		w.Write([]byte(`{"status":"deleted","queue_id":42}`))
+	})
+
+	_, err := cl.DeleteQueueItem("42")
+	if err != nil {
+		t.Fatalf("DeleteQueueItem: %v", err)
+	}
+}
+
+func TestClient_ClearQueue(t *testing.T) {
+	cl := testServer(t, func(w http.ResponseWriter, r *http.Request) {
+		assertRequest(t, r, "DELETE", "/queue")
+		w.Write([]byte(`{"status":"cleared","count":3}`))
+	})
+
+	_, err := cl.ClearQueue("")
+	if err != nil {
+		t.Fatalf("ClearQueue: %v", err)
 	}
 }
 

@@ -51,6 +51,33 @@ curl -X DELETE http://localhost:8080/containers/<id> -H "Authorization: Bearer $
 curl -X DELETE http://localhost:8080/containers -H "Authorization: Bearer $TOKEN"
 ```
 
+### Queue
+
+When resources are insufficient, containers can be queued to run automatically when capacity becomes available. The queue is strictly first-come-first-served (FIFO) across both dedicated and shared pools.
+
+```bash
+# Queue a container (returns immediately with a queue ID)
+curl -X POST http://localhost:8080/containers/run \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "image": "alpine:latest",
+    "command": ["echo", "hello"],
+    "memory_mb": 256,
+    "cpus": 1,
+    "queue": true
+  }'
+
+# List queued items
+curl http://localhost:8080/queue -H "Authorization: Bearer $TOKEN"
+
+# Remove a specific queued item
+curl -X DELETE http://localhost:8080/queue/<id> -H "Authorization: Bearer $TOKEN"
+
+# Clear the entire queue
+curl -X DELETE http://localhost:8080/queue -H "Authorization: Bearer $TOKEN"
+```
+
 ### Images
 
 ```bash
@@ -272,6 +299,18 @@ ergon containers list
 
 # Remove a container
 ergon containers rm <container-id>
+
+# Queue a container to run when resources are available
+ergon containers run alpine:latest --memory 256 --cpus 1 --queue -- echo hello
+
+# List queued items
+ergon queue list
+
+# Remove a queued item
+ergon queue rm <queue-id>
+
+# Clear the queue
+ergon queue clear
 
 # Pull an image
 ergon images pull alpine:latest
