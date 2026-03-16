@@ -309,6 +309,20 @@ func (cl *Client) ClearQueue(environment string) ([]byte, error) {
 	return cl.do("DELETE", query("/queue", "environment", environment), nil)
 }
 
+// --- Dead Letters ---
+
+func (cl *Client) ListDeadLetters(environment string) ([]byte, error) {
+	return cl.do("GET", query("/dead-letters", "environment", environment), nil)
+}
+
+func (cl *Client) DeleteDeadLetter(id string) ([]byte, error) {
+	return cl.do("DELETE", "/dead-letters/"+url.PathEscape(id), nil)
+}
+
+func (cl *Client) ClearDeadLetters(environment string) ([]byte, error) {
+	return cl.do("DELETE", query("/dead-letters", "environment", environment), nil)
+}
+
 // --- Crons ---
 
 type CronCreateRequest struct {

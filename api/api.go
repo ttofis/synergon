@@ -90,6 +90,11 @@ func New(ctx context.Context, cfg *config.Config, mgr *docker.Manager, s *store.
 	api.DELETE("/queue/:id", deleteQueueItem(s))
 	api.DELETE("/queue", clearQueue(s))
 
+	// Dead-letter queue
+	api.GET("/dead-letters", listDeadLetters(s))
+	api.DELETE("/dead-letters/:id", deleteDeadLetter(s))
+	api.DELETE("/dead-letters", clearDeadLetters(s))
+
 	// Crons
 	api.POST("/crons", createCron(s))
 	api.GET("/crons", listCrons(s))

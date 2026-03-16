@@ -30,8 +30,20 @@ func runContainer(mgr *docker.Manager, s *store.Store) echo.HandlerFunc {
 
 		resp, err := mgr.Run(c.Request().Context(), req.RunRequest)
 		if err != nil {
-			// With --queue, fall back to queuing on resource errors
-			// instead of returning an error to the client.
+			// Permanent errors (bad command, OCI failures) should never
+			// be queued — they'll fail every time. Log the real error
+			// and return the sanitized message.
+			if docker.IsPermanent(err) {
+				slog.Error("container run failed",
+					"image", req.Image,
+					"environment", req.Environment,
+					"error", err,
+				)
+				return c.JSON(http.StatusConflict, map[string]string{"error": err.Error()})
+			}
+
+			// With --queue, fall back to queuing on transient errors
+			// (resource limits, races) instead of returning an error.
 			if req.Queue {
 				enqReq := docker.EnqueueRequest{
 					Image:       req.Image,
@@ -43,7 +55,7 @@ func runContainer(mgr *docker.Manager, s *store.Store) echo.HandlerFunc {
 					CPUs:        req.CPUs,
 					Pool:        req.Pool,
 				}
-				qResp, qErr := mgr.Enqueue(enqReq)
+				qResp, qErr := mgr.Enqueue(c.Request().Context(), enqReq)
 				if qErr != nil {
 					return c.JSON(http.StatusConflict, map[string]string{"error": qErr.Error()})
 				}

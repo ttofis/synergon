@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strconv"
@@ -15,6 +16,23 @@ import (
 	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/docker/pkg/stdcopy"
 )
+
+// PermanentError represents a failure that will not resolve on retry, such as
+// a missing command or invalid container configuration. Callers should not
+// retry or enqueue requests that produce this error.
+type PermanentError struct {
+	Msg string
+	Err error
+}
+
+func (e *PermanentError) Error() string { return e.Msg }
+func (e *PermanentError) Unwrap() error { return e.Err }
+
+// IsPermanent returns true if the error is a PermanentError.
+func IsPermanent(err error) bool {
+	var pe *PermanentError
+	return errors.As(err, &pe)
+}
 
 // validateRequest checks that the run request fields are valid.
 func (m *Manager) validateRequest(ctx context.Context, req *RunRequest) error {
@@ -45,13 +63,13 @@ func (m *Manager) validateRequest(ctx context.Context, req *RunRequest) error {
 		req.Image = req.Image + ":latest"
 	}
 	if _, err := m.cli.ImageInspect(ctx, req.Image); err != nil {
-		return fmt.Errorf("image %q not found locally — pull it first", req.Image)
+		return &PermanentError{Msg: fmt.Sprintf("image %q not found locally — pull it first", req.Image), Err: err}
 	}
 	if req.Name != "" {
 		if conflict, err := m.isNameInUse(ctx, req.Name); err != nil {
 			return fmt.Errorf("checking container name: %w", err)
 		} else if conflict {
-			return fmt.Errorf("a container with name %q is already running", req.Name)
+			return &PermanentError{Msg: fmt.Sprintf("a container with name %q is already running", req.Name)}
 		}
 	}
 	return nil
@@ -173,10 +191,10 @@ func (m *Manager) createContainer(ctx context.Context, req RunRequest) (string, 
 
 	resp, err := m.cli.ContainerCreate(ctx, containerCfg, hostCfg, nil, nil, req.Name)
 	if err != nil {
-		return "", fmt.Errorf("create container: %w", err)
+		return "", &PermanentError{Msg: "failed to create container", Err: err}
 	}
 	if err := m.cli.ContainerStart(ctx, resp.ID, container.StartOptions{}); err != nil {
-		return "", fmt.Errorf("start container: %w", err)
+		return "", &PermanentError{Msg: "failed to start container", Err: err}
 	}
 	return resp.ID, nil
 }

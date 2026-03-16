@@ -86,7 +86,7 @@ func (m *Manager) processCrons(ctx context.Context) {
 				CPUs:        job.CPUs,
 				Pool:        job.Pool,
 			}
-			qResp, qErr := m.Enqueue(enqReq)
+			qResp, qErr := m.Enqueue(ctx, enqReq)
 			if qErr != nil {
 				slog.Error("cron: failed to enqueue", "cron", job.Name, "error", qErr)
 			} else {
@@ -116,7 +116,7 @@ func (m *Manager) processCrons(ctx context.Context) {
 				CPUs:        job.CPUs,
 				Pool:        job.Pool,
 			}
-			qResp, qErr := m.Enqueue(enqReq)
+			qResp, qErr := m.Enqueue(ctx, enqReq)
 			if qErr != nil {
 				slog.Error("cron: failed to enqueue after run failure", "cron", job.Name, "error", qErr)
 			} else {

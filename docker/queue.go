@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 )
 
@@ -39,6 +40,31 @@ func (m *Manager) processQueue(ctx context.Context) {
 	}
 
 	for _, item := range items {
+		// Check image exists before attempting to run. If the image has
+		// been removed, this is a permanent failure — dead-letter it
+		// immediately so the queue isn't blocked.
+		image := item.Image
+		if !strings.Contains(image, ":") {
+			image = image + ":latest"
+		}
+		if _, err := m.cli.ImageInspect(ctx, image); err != nil {
+			reason := fmt.Sprintf("image %q not found locally", image)
+			if dlID, dlErr := m.store.InsertDeadLetter(item, reason); dlErr != nil {
+				slog.Error("queue: failed to dead-letter item", "queue_id", item.ID, "error", dlErr)
+			} else {
+				slog.Warn("queue: dead-lettered item — image missing",
+					"queue_id", item.ID,
+					"dead_letter_id", dlID,
+					"image", image,
+					"environment", item.Environment,
+				)
+			}
+			if _, delErr := m.store.DeleteQueueItem(item.ID); delErr != nil {
+				slog.Error("queue: failed to remove dead-lettered item", "queue_id", item.ID, "error", delErr)
+			}
+			continue
+		}
+
 		req := RunRequest{
 			Image:       item.Image,
 			Name:        item.Name,
@@ -62,7 +88,26 @@ func (m *Manager) processQueue(ctx context.Context) {
 		// with a concurrent allocation, we avoid creating orphaned records.
 		resp, err := m.Run(ctx, req)
 		if err != nil {
-			// Run failed despite the pre-check (race with concurrent request).
+			// Permanent errors (bad command, OCI failures) will never
+			// succeed on retry — dead-letter immediately.
+			if IsPermanent(err) {
+				if dlID, dlErr := m.store.InsertDeadLetter(item, err.Error()); dlErr != nil {
+					slog.Error("queue: failed to dead-letter item", "queue_id", item.ID, "error", dlErr)
+				} else {
+					slog.Warn("queue: dead-lettered item — permanent failure",
+						"queue_id", item.ID,
+						"dead_letter_id", dlID,
+						"image", item.Image,
+						"environment", item.Environment,
+						"reason", err.Error(),
+					)
+				}
+				if _, delErr := m.store.DeleteQueueItem(item.ID); delErr != nil {
+					slog.Error("queue: failed to remove dead-lettered item", "queue_id", item.ID, "error", delErr)
+				}
+				continue
+			}
+			// Transient failure (race with concurrent request).
 			// Strict FIFO: stop and retry next tick.
 			return
 		}
@@ -150,7 +195,7 @@ type EnqueueResponse struct {
 }
 
 // Enqueue validates and adds a run request to the queue.
-func (m *Manager) Enqueue(req EnqueueRequest) (*EnqueueResponse, error) {
+func (m *Manager) Enqueue(ctx context.Context, req EnqueueRequest) (*EnqueueResponse, error) {
 	if req.Environment == "" {
 		req.Environment = "global"
 	}
@@ -173,6 +218,17 @@ func (m *Manager) Enqueue(req EnqueueRequest) (*EnqueueResponse, error) {
 	}
 	if req.Pool == "shared" && m.cfg.SharedCPUs == 0 {
 		return nil, fmt.Errorf("shared pool is disabled (0 cores allocated)")
+	}
+
+	// Validate image exists locally before queuing — callers must know
+	// immediately if their image is missing rather than discovering it
+	// later when the queue processor picks it up.
+	image := req.Image
+	if !strings.Contains(image, ":") {
+		image = image + ":latest"
+	}
+	if _, err := m.cli.ImageInspect(ctx, image); err != nil {
+		return nil, fmt.Errorf("image %q not found locally — pull it first", image)
 	}
 
 	cmdStr := "[]"

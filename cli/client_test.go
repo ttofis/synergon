@@ -621,6 +621,45 @@ func TestClient_SetCronNext(t *testing.T) {
 	}
 }
 
+func TestClient_ListDeadLetters(t *testing.T) {
+	cl := testServer(t, func(w http.ResponseWriter, r *http.Request) {
+		assertRequest(t, r, "GET", "/dead-letters")
+		if r.URL.Query().Get("environment") != "staging" {
+			t.Errorf("expected environment=staging, got %q", r.URL.Query().Get("environment"))
+		}
+		w.Write([]byte(`[]`))
+	})
+
+	_, err := cl.ListDeadLetters("staging")
+	if err != nil {
+		t.Fatalf("ListDeadLetters: %v", err)
+	}
+}
+
+func TestClient_DeleteDeadLetter(t *testing.T) {
+	cl := testServer(t, func(w http.ResponseWriter, r *http.Request) {
+		assertRequest(t, r, "DELETE", "/dead-letters/7")
+		w.Write([]byte(`{"status":"deleted","dead_letter_id":7}`))
+	})
+
+	_, err := cl.DeleteDeadLetter("7")
+	if err != nil {
+		t.Fatalf("DeleteDeadLetter: %v", err)
+	}
+}
+
+func TestClient_ClearDeadLetters(t *testing.T) {
+	cl := testServer(t, func(w http.ResponseWriter, r *http.Request) {
+		assertRequest(t, r, "DELETE", "/dead-letters")
+		w.Write([]byte(`{"status":"cleared","count":2}`))
+	})
+
+	_, err := cl.ClearDeadLetters("")
+	if err != nil {
+		t.Fatalf("ClearDeadLetters: %v", err)
+	}
+}
+
 func assertRequest(t *testing.T, r *http.Request, method, path string) {
 	t.Helper()
 	if r.Method != method {

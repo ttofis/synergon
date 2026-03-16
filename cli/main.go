@@ -32,6 +32,7 @@ func main() {
 			statusCommand(),
 			containersCommand(),
 			queueCommand(),
+			deadLetterCommand(),
 			imagesCommand(),
 			registriesCommand(),
 			environmentsCommand(),

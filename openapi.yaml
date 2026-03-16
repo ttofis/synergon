@@ -1,8 +1,8 @@
 openapi: "3.0.3"
 info:
   title: Ergon API
-  description: Container orchestration API with resource pooling, image management, and environment-scoped secrets.
-  version: "1.0.0"
+  description: Container orchestration API with resource pooling, image management, environment-scoped secrets, queuing, and cron scheduling.
+  version: "1.4.0"
 
 servers:
   - url: http://localhost:{port}
@@ -135,6 +135,63 @@ components:
           type: string
           example: deleted
         queue_id:
+          type: integer
+          format: int64
+
+    DeadLetterItem:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        queue_id:
+          type: integer
+          format: int64
+        image:
+          type: string
+        command:
+          type: string
+        name:
+          type: string
+        environment:
+          type: string
+        timeout_sec:
+          type: integer
+        memory_mb:
+          type: integer
+          format: int64
+        cpus:
+          type: integer
+          format: int64
+        pool:
+          type: string
+          enum: [dedicated, shared]
+        reason:
+          type: string
+        queued_at:
+          type: string
+          format: date-time
+        dead_lettered_at:
+          type: string
+          format: date-time
+
+    ClearDeadLettersResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: cleared
+        count:
+          type: integer
+          format: int64
+
+    DeleteDeadLetterResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: deleted
+        dead_letter_id:
           type: integer
           format: int64
 
@@ -1295,6 +1352,74 @@ paths:
                 $ref: "#/components/schemas/Error"
         "404":
           description: Queue item not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  # ---------------------------------------------------------------------------
+  # Dead-letter queue
+  # ---------------------------------------------------------------------------
+  /dead-letters:
+    get:
+      tags: [Dead Letters]
+      summary: List dead-lettered items
+      parameters:
+        - name: environment
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: List of dead-lettered items (newest first).
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DeadLetterItem"
+    delete:
+      tags: [Dead Letters]
+      summary: Clear all dead-letter items
+      parameters:
+        - name: environment
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Dead-letter queue cleared.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClearDeadLettersResponse"
+
+  /dead-letters/{id}:
+    delete:
+      tags: [Dead Letters]
+      summary: Delete a dead-letter item by ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: Dead-letter item deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteDeadLetterResponse"
+        "400":
+          description: Invalid dead-letter ID.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Dead-letter item not found.
           content:
             application/json:
               schema:

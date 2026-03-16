@@ -18,7 +18,7 @@
 - Commit messages must be a single summary line only — no description body, no `Co-Authored-By` lines.
 - All timestamps must be in UTC. Use `time.Now().UTC()` everywhere — never store, return, or compare times in local timezone. API responses use RFC3339 format. SQLite stores `DATETIME` columns in UTC.
 - Never leak goroutines. Every goroutine must have a cancellation path (context, channel, or shutdown signal). Never pass `context.Background()` to a long-lived blocking call — derive from a cancellable parent so shutdown or cleanup can unblock it. Background loops must select on `ctx.Done()`.
-- When bumping the version, update it in both `main.go` (server) and `cli/main.go` (CLI) — they must always match. Also add the changes since the last version bump to `CHANGELOG.md`.
+- When bumping the version, update it in both `main.go` (server) and `cli/main.go` (CLI) — they must always match. Also update the `info.version` field in `openapi.yaml` to match. Add the changes since the last version bump to `CHANGELOG.md`.
 
 ## Building & Testing
 
