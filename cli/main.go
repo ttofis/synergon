@@ -36,6 +36,7 @@ func main() {
 			registriesCommand(),
 			environmentsCommand(),
 			secretsCommand(),
+			cronsCommand(),
 			logsCommand(),
 			actionsCommand(),
 		},

@@ -542,6 +542,85 @@ func TestNormalizeHost(t *testing.T) {
 	}
 }
 
+func TestClient_ListCrons(t *testing.T) {
+	cl := testServer(t, func(w http.ResponseWriter, r *http.Request) {
+		assertRequest(t, r, "GET", "/crons")
+		w.Write([]byte(`[]`))
+	})
+
+	_, err := cl.ListCrons()
+	if err != nil {
+		t.Fatalf("ListCrons: %v", err)
+	}
+}
+
+func TestClient_CreateCron(t *testing.T) {
+	cl := testServer(t, func(w http.ResponseWriter, r *http.Request) {
+		assertRequest(t, r, "POST", "/crons")
+		var body CronCreateRequest
+		json.NewDecoder(r.Body).Decode(&body)
+		if body.Name != "my-cron" {
+			t.Errorf("got name=%q, want my-cron", body.Name)
+		}
+		if body.Image != "alpine" {
+			t.Errorf("got image=%q, want alpine", body.Image)
+		}
+		if body.Interval != "5m" {
+			t.Errorf("got interval=%q, want 5m", body.Interval)
+		}
+		if body.MemoryMB != 256 {
+			t.Errorf("got memory=%d, want 256", body.MemoryMB)
+		}
+		w.WriteHeader(201)
+		w.Write([]byte(`{"name":"my-cron","next_run_at":"2026-03-16T15:00:00Z"}`))
+	})
+
+	data, err := cl.CreateCron(CronCreateRequest{
+		Name:     "my-cron",
+		Interval: "5m",
+		Image:    "alpine",
+		MemoryMB:    256,
+		CPUs:        1,
+	})
+	if err != nil {
+		t.Fatalf("CreateCron: %v", err)
+	}
+	var result map[string]string
+	json.Unmarshal(data, &result)
+	if result["name"] != "my-cron" {
+		t.Errorf("got name=%v", result["name"])
+	}
+}
+
+func TestClient_DeleteCron(t *testing.T) {
+	cl := testServer(t, func(w http.ResponseWriter, r *http.Request) {
+		assertRequest(t, r, "DELETE", "/crons/my-cron")
+		w.Write([]byte(`{"status":"deleted","name":"my-cron"}`))
+	})
+
+	_, err := cl.DeleteCron("my-cron")
+	if err != nil {
+		t.Fatalf("DeleteCron: %v", err)
+	}
+}
+
+func TestClient_SetCronNext(t *testing.T) {
+	cl := testServer(t, func(w http.ResponseWriter, r *http.Request) {
+		assertRequest(t, r, "PUT", "/crons/my-cron/next")
+		var body map[string]string
+		json.NewDecoder(r.Body).Decode(&body)
+		if body["time"] != "5m" {
+			t.Errorf("got time=%q, want 5m", body["time"])
+		}
+		w.Write([]byte(`{"name":"my-cron","next_run_at":"2026-03-16T15:05:00Z"}`))
+	})
+
+	_, err := cl.SetCronNext("my-cron", "5m")
+	if err != nil {
+		t.Fatalf("SetCronNext: %v", err)
+	}
+}
+
 func assertRequest(t *testing.T, r *http.Request, method, path string) {
 	t.Helper()
 	if r.Method != method {

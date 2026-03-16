@@ -417,6 +417,10 @@ components:
     ResourceStatus:
       type: object
       properties:
+        time:
+          type: string
+          format: date-time
+          description: Current server time in UTC.
         total_cpus:
           type: integer
           format: int64
@@ -525,6 +529,120 @@ components:
           type: string
           format: date-time
 
+    CronCreateRequest:
+      type: object
+      required: [name, image, memory_mb, cpus]
+      properties:
+        name:
+          type: string
+          description: Unique cron job name.
+        schedule:
+          type: string
+          description: "Cron expression (e.g. \"*/5 * * * *\"). Provide schedule or interval_sec, not both."
+        interval:
+          type: string
+          description: "Run interval as a duration string (e.g. \"5m\", \"2h\", \"30s\"). Provide schedule or interval, not both."
+          example: "5m"
+        image:
+          type: string
+        command:
+          type: array
+          items:
+            type: string
+        environment:
+          type: string
+          default: "global"
+        timeout_sec:
+          type: integer
+          default: 0
+        memory_mb:
+          type: integer
+          format: int64
+          minimum: 1
+        cpus:
+          type: integer
+          format: int64
+          minimum: 1
+        pool:
+          type: string
+          enum: [dedicated, shared]
+          default: dedicated
+        force:
+          type: boolean
+          default: false
+          description: "If true, skip resource checks when running."
+
+    CronJob:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+        schedule:
+          type: string
+        interval_sec:
+          type: integer
+        image:
+          type: string
+        command:
+          type: string
+        environment:
+          type: string
+        timeout_sec:
+          type: integer
+        memory_mb:
+          type: integer
+          format: int64
+        cpus:
+          type: integer
+          format: int64
+        pool:
+          type: string
+          enum: [dedicated, shared]
+        force:
+          type: boolean
+        last_run_at:
+          type: string
+          format: date-time
+          nullable: true
+        next_run_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+
+    SetCronNextRequest:
+      type: object
+      required: [time]
+      properties:
+        time:
+          type: string
+          description: "Timestamp (YYYY-MM-DD-HH-MM, HH-MM, etc.) or duration (\"5m\", \"2h\")."
+
+    SetCronNextResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: updated
+        name:
+          type: string
+        next_run_at:
+          type: string
+          format: date-time
+
+    DeleteCronResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: deleted
+        name:
+          type: string
+
 paths:
   # ---------------------------------------------------------------------------
   # Health
@@ -545,6 +663,10 @@ paths:
                   status:
                     type: string
                     example: ok
+                  time:
+                    type: string
+                    format: date-time
+                    description: Current server time in UTC.
 
   # ---------------------------------------------------------------------------
   # Containers
@@ -1173,6 +1295,111 @@ paths:
                 $ref: "#/components/schemas/Error"
         "404":
           description: Queue item not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  # ---------------------------------------------------------------------------
+  # Crons
+  # ---------------------------------------------------------------------------
+  /crons:
+    post:
+      tags: [Crons]
+      summary: Create a cron job
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CronCreateRequest"
+      responses:
+        "201":
+          description: Cron created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CronJob"
+        "400":
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Conflict (name already exists).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    get:
+      tags: [Crons]
+      summary: List cron jobs (sorted by next run time)
+      responses:
+        "200":
+          description: List of cron jobs.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CronJob"
+
+  /crons/{name}:
+    delete:
+      tags: [Crons]
+      summary: Delete a cron job
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Cron deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteCronResponse"
+        "404":
+          description: Cron not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /crons/{name}/next:
+    put:
+      tags: [Crons]
+      summary: Set the next run time for a cron job
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetCronNextRequest"
+      responses:
+        "200":
+          description: Next run time updated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SetCronNextResponse"
+        "400":
+          description: Bad request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Cron not found.
           content:
             application/json:
               schema:

@@ -11,7 +11,7 @@ import (
 // requests in FIFO order whenever resources become available.
 func (m *Manager) StartQueueLoop(ctx context.Context) {
 	go func() {
-		ticker := time.NewTicker(3 * time.Second)
+		ticker := time.NewTicker(1 * time.Second)
 		defer ticker.Stop()
 		for {
 			select {
@@ -22,7 +22,7 @@ func (m *Manager) StartQueueLoop(ctx context.Context) {
 			}
 		}
 	}()
-	slog.Info("queue processor started", "interval", "3s")
+	slog.Info("queue processor started", "interval", "1s")
 }
 
 // processQueue attempts to run the next queued item if resources are available.

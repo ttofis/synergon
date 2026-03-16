@@ -89,6 +89,12 @@ func New(cfg *config.Config, mgr *docker.Manager, s *store.Store, sec *secrets.E
 	api.DELETE("/queue/:id", deleteQueueItem(s))
 	api.DELETE("/queue", clearQueue(s))
 
+	// Crons
+	api.POST("/crons", createCron(s))
+	api.GET("/crons", listCrons(s))
+	api.DELETE("/crons/:name", deleteCron(s))
+	api.PUT("/crons/:name/next", setCronNext(s))
+
 	// Status
 	api.GET("/status", status(mgr))
 

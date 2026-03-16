@@ -78,6 +78,50 @@ curl -X DELETE http://localhost:8080/queue/<id> -H "Authorization: Bearer $TOKEN
 curl -X DELETE http://localhost:8080/queue -H "Authorization: Bearer $TOKEN"
 ```
 
+### Crons
+
+Cron jobs run containers on a schedule. They use either standard cron expressions or a minute interval. When resources are insufficient at trigger time, the container is automatically queued.
+
+```bash
+# Create a cron with a cron expression
+curl -X POST http://localhost:8080/crons \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "hourly-cleanup",
+    "schedule": "0 * * * *",
+    "image": "alpine:latest",
+    "command": ["sh", "-c", "echo cleanup"],
+    "memory_mb": 256,
+    "cpus": 1
+  }'
+
+# Create a cron with an interval (in seconds)
+curl -X POST http://localhost:8080/crons \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "every-5min",
+    "interval": "5m",
+    "image": "alpine:latest",
+    "command": ["echo", "tick"],
+    "memory_mb": 128,
+    "cpus": 1
+  }'
+
+# List crons (sorted by next run time)
+curl http://localhost:8080/crons -H "Authorization: Bearer $TOKEN"
+
+# Set next run time (timestamp or duration)
+curl -X PUT http://localhost:8080/crons/hourly-cleanup/next \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"time": "14-30"}'
+
+# Delete a cron
+curl -X DELETE http://localhost:8080/crons/hourly-cleanup -H "Authorization: Bearer $TOKEN"
+```
+
 ### Images
 
 ```bash
@@ -190,6 +234,10 @@ curl http://localhost:8080/logs/<id>/output -H "Authorization: Bearer $TOKEN"
 # Action audit log
 curl "http://localhost:8080/actions?limit=10" -H "Authorization: Bearer $TOKEN"
 ```
+
+## Timestamps
+
+All timestamps in the API, logs, and database are in **UTC** (RFC3339 format). The `/healthz` and `/status` endpoints include a `time` field with the current server time in UTC.
 
 ## Configuration
 
@@ -306,6 +354,16 @@ ergon containers run alpine:latest --memory 256 --cpus 1 --force -- echo hello
 # Queue a container to run when resources are available
 ergon containers run alpine:latest --memory 256 --cpus 1 --queue -- echo hello
 
+# Cron jobs
+ergon crons add my-job alpine:latest --interval 5m --memory 256 --cpus 1 -- echo hello
+ergon crons add hourly-job alpine:latest --schedule "0 * * * *" --memory 128 --cpus 1
+ergon crons add forced-job alpine:latest --interval 10m --memory 512 --cpus 2 --force
+ergon crons list
+ergon crons set-next my-job 14-30           # next 14:30 UTC
+ergon crons set-next my-job 5m              # 5 minutes from now
+ergon crons set-next my-job 2026-04-01-09-00  # exact timestamp
+ergon crons rm my-job
+
 # List queued items
 ergon queue list
 
@@ -356,6 +414,7 @@ ergon/
 ├── api/              # Echo HTTP server, Bearer auth, all endpoints
 ├── cli/              # CLI client (ergon binary)
 ├── secrets/          # AES-256-GCM encryption engine
+├── timeutil/         # Time parsing (implied-next timestamps, duration strings)
 ├── Dockerfile        # Multi-stage alpine build
 └── docker-compose.yml
 ```

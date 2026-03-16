@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/labstack/echo/v4"
 
@@ -13,14 +14,19 @@ import (
 // GET /healthz (unauthenticated)
 func healthz() echo.HandlerFunc {
 	return func(c echo.Context) error {
-		return c.JSON(http.StatusOK, map[string]string{"status": "ok"})
+		return c.JSON(http.StatusOK, map[string]string{
+			"status": "ok",
+			"time":   time.Now().UTC().Format(time.RFC3339),
+		})
 	}
 }
 
 // GET /status
 func status(mgr *docker.Manager) echo.HandlerFunc {
 	return func(c echo.Context) error {
-		return c.JSON(http.StatusOK, mgr.ResourceStatus())
+		s := mgr.ResourceStatus()
+		s["time"] = time.Now().UTC().Format(time.RFC3339)
+		return c.JSON(http.StatusOK, s)
 	}
 }
 

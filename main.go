@@ -80,10 +80,15 @@ func main() {
 	defer pollCancel()
 	mgr.StartPollLoop(pollCtx)
 
-	// Start queue processor — checks for runnable queued items every 3s
+	// Start queue processor — checks for runnable queued items every 1s
 	queueCtx, queueCancel := context.WithCancel(context.Background())
 	defer queueCancel()
 	mgr.StartQueueLoop(queueCtx)
+
+	// Start cron processor — checks for due cron jobs every 1s
+	cronCtx, cronCancel := context.WithCancel(context.Background())
+	defer cronCancel()
+	mgr.StartCronLoop(cronCtx)
 
 	e := api.New(cfg, mgr, s, sec)
 

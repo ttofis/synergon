@@ -309,6 +309,38 @@ func (cl *Client) ClearQueue(environment string) ([]byte, error) {
 	return cl.do("DELETE", query("/queue", "environment", environment), nil)
 }
 
+// --- Crons ---
+
+type CronCreateRequest struct {
+	Name        string   `json:"name"`
+	Schedule    string   `json:"schedule,omitempty"`
+	Interval    string   `json:"interval,omitempty"`
+	Image       string   `json:"image"`
+	Command     []string `json:"command,omitempty"`
+	Environment string   `json:"environment,omitempty"`
+	TimeoutSec  int      `json:"timeout_sec,omitempty"`
+	MemoryMB    int64    `json:"memory_mb"`
+	CPUs        int64    `json:"cpus"`
+	Pool        string   `json:"pool,omitempty"`
+	Force       bool     `json:"force,omitempty"`
+}
+
+func (cl *Client) ListCrons() ([]byte, error) {
+	return cl.do("GET", "/crons", nil)
+}
+
+func (cl *Client) CreateCron(req CronCreateRequest) ([]byte, error) {
+	return cl.do("POST", "/crons", req)
+}
+
+func (cl *Client) DeleteCron(name string) ([]byte, error) {
+	return cl.do("DELETE", "/crons/"+url.PathEscape(name), nil)
+}
+
+func (cl *Client) SetCronNext(name, timeStr string) ([]byte, error) {
+	return cl.do("PUT", "/crons/"+url.PathEscape(name)+"/next", map[string]string{"time": timeStr})
+}
+
 // --- Logs & Actions ---
 
 func (cl *Client) Logs(limit int, environment string, before int64) ([]byte, error) {
