@@ -77,26 +77,20 @@ func (m *Manager) checkResources(req RunRequest) error {
 			return fmt.Errorf("insufficient dedicated CPUs: requested %d, available %d",
 				req.CPUs, m.cfg.DedicatedCPUs-m.dedicatedCPUs)
 		}
-		m.dedicatedCPUs += req.CPUs
-		if needed := m.physicalCoresUsed(); needed > m.cfg.TotalCPUs {
-			m.dedicatedCPUs -= req.CPUs
+		if needed := m.hypotheticalCoresUsed(m.dedicatedCPUs+req.CPUs, m.sharedCPUs); needed > m.cfg.TotalCPUs {
 			return fmt.Errorf("insufficient physical cores: would need %d, total %d",
 				needed, m.cfg.TotalCPUs)
 		}
-		m.dedicatedCPUs -= req.CPUs
 	case "shared":
 		sharedCap := m.cfg.SharedCPUs * m.cfg.SharedCoresPerCore
 		if m.sharedCPUs+req.CPUs > sharedCap {
 			return fmt.Errorf("insufficient shared CPUs: requested %d, available %d",
 				req.CPUs, sharedCap-m.sharedCPUs)
 		}
-		m.sharedCPUs += req.CPUs
-		if needed := m.physicalCoresUsed(); needed > m.cfg.TotalCPUs {
-			m.sharedCPUs -= req.CPUs
+		if needed := m.hypotheticalCoresUsed(m.dedicatedCPUs, m.sharedCPUs+req.CPUs); needed > m.cfg.TotalCPUs {
 			return fmt.Errorf("insufficient physical cores: would need %d, total %d",
 				needed, m.cfg.TotalCPUs)
 		}
-		m.sharedCPUs -= req.CPUs
 	}
 	return nil
 }

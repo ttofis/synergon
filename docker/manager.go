@@ -104,22 +104,21 @@ func (m *Manager) ResourceStatus() map[string]any {
 		"shared_cpus":              m.cfg.SharedCPUs,
 		"shared_cpus_allocated":    m.sharedCPUs,
 		"shared_cores_per_core":    m.cfg.SharedCoresPerCore,
-		"physical_cores_used":      m.physicalCoresUsed(),
+		"physical_cores_used":      m.hypotheticalCoresUsed(m.dedicatedCPUs, m.sharedCPUs),
 		"running":                  m.runningCount,
 		"max_containers":           m.cfg.MaxContainers,
 	}
 }
 
-// physicalCoresUsed returns the total physical cores consumed by both pools.
-// Must be called with m.mu held.
-func (m *Manager) physicalCoresUsed() int64 {
-	shared := m.sharedCPUs
+// hypotheticalCoresUsed returns the total physical cores consumed by both pools
+// for the given CPU values. Must be called with m.mu held.
+func (m *Manager) hypotheticalCoresUsed(dedicatedCPUs, sharedCPUs int64) int64 {
 	perCore := m.cfg.SharedCoresPerCore
-	physicalShared := (shared + perCore - 1) / perCore // ceil division
-	if shared == 0 {
+	physicalShared := (sharedCPUs + perCore - 1) / perCore // ceil division
+	if sharedCPUs == 0 {
 		physicalShared = 0
 	}
-	return m.dedicatedCPUs + physicalShared
+	return dedicatedCPUs + physicalShared
 }
 
 // canFit returns true if the current resource state could accommodate req
